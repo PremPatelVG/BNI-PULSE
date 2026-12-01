@@ -47,11 +47,13 @@ test("members: PINs are hashed, never stored or returned in the clear; a PIN cha
   assert.notEqual(fake.read("members", "dc-beta").pinHash, "$2a$04$injected", "a client-sent pinHash is ignored");
 });
 
-test("members: SA logins are always named '<Chapter> SA'; 'cd' is stored as 'dc'", async () => {
+test("members: a chapter's first SA login is always '<Chapter> SA'; 'cd' is stored as 'dc'", async () => {
   await save(users.ad, { id: "sa-alpha", name: "Some Person", role: "sa1", chapter: "Alpha", chapters: ["Alpha"] });
   assert.equal(fake.read("members", "sa-alpha").name, "Alpha SA");
-  const r = await save(users.ad, { name: "Whatever", role: "sa2", chapters: ["Gamma"] });
-  assert.equal(fake.read("members", r.body.member.id).name, "Gamma SA");
+  // Gamma has no SA login yet: whatever role or name is sent, this is its first one.
+  const r = await save(users.office, { name: "Whatever", role: "sa2", chapters: ["Gamma"] });
+  assert.deepEqual([fake.read("members", r.body.member.id).name, fake.read("members", r.body.member.id).role], ["Gamma SA", "sa1"]);
+  assert.equal((await save(users.srdc, { name: "", role: "sa1", chapter: "", chapters: [] })).status, 400, "an SA login needs its chapter");
   const c = await save(users.ad, { name: "CD Person", role: "cd", chapter: "Beta", chapters: ["Beta"] });
   assert.equal(fake.read("members", c.body.member.id).role, "dc");
   const log = fake.all("activityLog").find(a => a.action === "member_saved" && a.details.memberId === "sa-alpha");
@@ -109,4 +111,63 @@ test("chapters / hierarchy reads are scoped", async () => {
   assert.deepEqual(h.body.chapters.map(x => x.name).sort(), ["Alpha", "Gamma"]);
   assert.equal(h.body.chapters.find(x => x.name === "Alpha").chapterDirector.id, "dc-alpha");
   assert.ok(h.body.seniorDirectors.every(m => !("pinHash" in m)));
+});
+
+// More SA logins for a chapter that already has its SA login ("<Chapter> SA"): only the
+// BNI Office adds them. The system sees that the chapter has one: left blank, the name is
+// "<Chapter> SA<n>" with the next free number; a typed name is kept, and can be changed.
+test("additional SA logins: the system numbers them '<Chapter> SA2', 'SA3'...; only the BNI Office adds, renames or removes them", async () => {
+  const sa = (extra = {}) => ({ name: "", role: "sa1", chapter: "Alpha", chapters: ["Alpha"], pin: "482915", ...extra });
+  // Alpha already has "Alpha SA", so a new SA login there is an additional one.
+  for (const u of [users.ed, users.ad, users.srdc, users.dcAlpha]) {
+    const r = await save(u, sa());
+    assert.equal(r.status, 403, u.id + " cannot add one");
+  }
+  assert.match((await save(users.srdc, sa())).error, /Alpha already has its SA login \(Alpha SA\) - only the BNI Office account can add another/);
+  assert.equal(fake.all("members").filter(m => ["sa1", "sa2"].includes(m.role) && m.chapter === "Alpha").length, 1, "nothing was added");
+
+  const two = await save(users.office, sa());
+  assert.equal(two.status, 201);
+  assert.deepEqual([two.body.member.name, two.body.member.role], ["Alpha SA2", "sa2"], "blank name: the next number");
+  const three = await save(users.office, sa({ role: "sa2" }));
+  assert.equal(three.body.member.name, "Alpha SA3");
+  const typed = await save(users.office, sa({ name: "Alpha Front Desk" }));
+  assert.deepEqual([typed.body.member.name, typed.body.member.role], ["Alpha Front Desk", "sa2"], "a typed name is kept");
+  assert.equal((await save(users.office, sa({ name: "alpha  sa2" }))).status, 409, "no two SA logins with the same name");
+
+  // The BNI Office renames one later. The number says which SA login of the chapter it is:
+  // with SA2 renamed, the chapter's 5th SA login is SA5 - not the free "SA2".
+  const id = two.body.member.id;
+  assert.equal((await save(users.office, { id, name: "Alpha Helpdesk", role: "sa1", chapter: "Alpha", chapters: ["Alpha"] })).status, 201);
+  assert.deepEqual([fake.read("members", id).name, fake.read("members", id).role], ["Alpha Helpdesk", "sa2"], "renamed, still an additional SA login");
+  const five = await save(users.office, sa());
+  assert.equal(five.body.member.name, "Alpha SA5");
+  // Removing two of them: the next one is the chapter's 4th SA login, "Alpha SA4".
+  assert.equal((await call(users.office, "DELETE", "members/" + id)).status, 204);
+  assert.equal((await call(users.office, "DELETE", "members/" + five.body.member.id)).status, 204);
+  const four = await save(users.office, sa());
+  assert.equal(four.body.member.name, "Alpha SA4");
+  // A number whose name is already taken is skipped: with SA4 renamed "Alpha SA5", the
+  // chapter's 5th SA login would be SA5 - taken - so it is SA6.
+  await save(users.office, { id: four.body.member.id, name: "Alpha SA5", role: "sa1", chapter: "Alpha", chapters: ["Alpha"] });
+  assert.equal((await save(users.office, sa())).body.member.name, "Alpha SA6");
+
+  // Nobody else re-PINs, renames, removes or converts an additional SA login.
+  const tid = typed.body.member.id;
+  for (const u of [users.ed, users.ad, users.srdc]) {
+    assert.equal((await save(u, { id: tid, name: "x", role: "sa1", chapter: "Alpha", chapters: ["Alpha"], pin: "777123" })).status, 403, u.id + " re-PIN");
+    assert.equal((await save(u, { id: tid, name: "x", role: "dc", chapter: "Alpha", chapters: ["Alpha"] })).status, 403, u.id + " convert");
+    assert.equal((await call(u, "DELETE", "members/" + tid)).status, 403, u.id + " delete");
+  }
+  assert.equal(fake.read("members", tid).name, "Alpha Front Desk");
+  // A first SA login cannot be turned into an additional one by sending role sa2.
+  assert.equal((await save(users.srdc, { id: "sa-alpha", name: "x", role: "sa2", chapter: "Alpha", chapters: ["Alpha"] })).status, 201);
+  assert.deepEqual([fake.read("members", "sa-alpha").role, fake.read("members", "sa-alpha").name], ["sa1", "Alpha SA"]);
+  // Moving an SA login into a chapter that already has one makes it an additional one - BNI Office only.
+  assert.equal((await save(users.ad, { id: "sa-beta", name: "", role: "sa1", chapter: "Alpha", chapters: ["Alpha"] })).status, 403);
+
+  // The Senior Director still manages the chapter's first SA login, and adds one where there is none.
+  assert.equal((await save(users.srdc, { id: "sa-alpha", name: "x", role: "sa1", chapter: "Alpha", chapters: ["Alpha"], pin: "640291" })).status, 201);
+  const gamma = await save(users.srdc, { name: "", role: "sa1", chapter: "Gamma", chapters: ["Gamma"], pin: "640291" });
+  assert.deepEqual([gamma.status, gamma.body.member.name, gamma.body.member.role], [201, "Gamma SA", "sa1"]);
 });

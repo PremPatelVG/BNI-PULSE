@@ -204,8 +204,8 @@ textarea{resize:vertical;min-height:68px;}
 .spark-sub{font-size:9px;opacity:.35;margin-top:1px;}
 .drill-overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;opacity:0;pointer-events:none;transition:opacity .3s;}
 .drill-overlay.open{opacity:1;pointer-events:all;}
-.drill-sheet{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-radius:20px 20px 0 0;padding:20px;max-height:88vh;overflow-y:auto;transform:translateY(100%);transition:transform .35s cubic-bezier(.32,.72,0,1);z-index:201;max-width:760px;margin:0 auto;}
-.drill-sheet.open{transform:translateY(0);}
+.drill-sheet{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-radius:20px 20px 0 0;padding:20px;max-height:88vh;overflow-y:auto;overscroll-behavior:contain;transform:translateY(100%);visibility:hidden;transition:transform .35s cubic-bezier(.32,.72,0,1),visibility 0s linear .35s;z-index:201;max-width:760px;margin:0 auto;}
+.drill-sheet.open{transform:translateY(0);visibility:visible;transition:transform .35s cubic-bezier(.32,.72,0,1);}
 .drill-handle{width:36px;height:4px;background:var(--border);border-radius:2px;margin:0 auto 16px;}
 .drill-title{font-size:22px;font-weight:900;margin-bottom:3px;}
 .drill-sub{font-size:12px;color:var(--muted);margin-bottom:16px;}
@@ -351,6 +351,110 @@ input:focus,select:focus,textarea:focus,.ms-btn:focus{border-color:var(--red);bo
 *::-webkit-scrollbar{width:10px;height:10px;}
 *::-webkit-scrollbar-thumb{background:#c9ccd3;border-radius:8px;border:2px solid transparent;background-clip:content-box;}
 *::-webkit-scrollbar-thumb:hover{background:#aeb2bb;background-clip:content-box;}
+
+/* Settings: sections, people cards, chapter table, pop-up forms */
+.st-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:2px 2px 14px;}
+.st-title{font-size:24px;font-weight:800;letter-spacing:-.4px;margin:0;}
+.st-sub{font-size:13px;color:var(--muted);margin-top:3px;}
+.st-tabs{display:flex;gap:4px;background:#E6E8EE;border-radius:12px;padding:4px;width:max-content;max-width:100%;overflow-x:auto;scrollbar-width:none;margin-bottom:16px;}
+.st-tabs::-webkit-scrollbar{display:none;}
+.st-tab{border:0;background:transparent;padding:8px 14px;border-radius:9px;font:inherit;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;white-space:nowrap;display:inline-flex;gap:7px;align-items:center;}
+.st-tab:hover{color:var(--text);}
+.st-tab[aria-selected="true"]{background:#fff;color:var(--text);box-shadow:0 1px 3px rgba(17,24,39,.12);}
+.st-tab:focus-visible,.st-chip:focus-visible,.st-ib:focus-visible,.st-add:focus-visible,.st-eye:focus-visible{outline:2px solid var(--red);outline-offset:2px;}
+.st-count{font-size:11px;font-weight:700;background:rgba(29,30,36,.08);border-radius:999px;padding:1px 7px;}
+.st-tab[aria-selected="true"] .st-count{background:var(--red-soft);color:var(--red-dark);}
+.st-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px;}
+.st-search{position:relative;flex:1 1 220px;max-width:340px;}
+.st-search svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none;}
+.st-search input{padding-left:34px;}
+.st-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.st-chip{border:1px solid var(--border);background:#fff;border-radius:999px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer;}
+.st-chip:hover{color:var(--text);border-color:#cfd3db;}
+.st-chip[aria-pressed="true"]{background:var(--navy);border-color:var(--navy);color:#fff;}
+.st-addbtn{margin-left:auto;}
+.st-hint{flex:1;font-size:13px;color:var(--muted);}
+.st-sec{display:flex;justify-content:space-between;align-items:baseline;font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.8px;text-transform:uppercase;margin:18px 2px 8px;}
+.st-n{font-size:11px;font-weight:600;color:var(--muted);letter-spacing:0;text-transform:none;white-space:nowrap;}
+.st-card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh);overflow:hidden;}
+.st-pad{padding:18px;}
+.st-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:12px;align-items:start;}
+.st-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:start;}
+.st-card-h{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);background:#FAFBFC;}
+.st-card-name{font-size:15px;font-weight:800;}
+.st-card-meta{font-size:12px;color:var(--muted);margin-top:1px;}
+.st-rows2{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));margin-bottom:-1px;}
+.st-rows2 .st-person{border-top:0;border-bottom:1px solid #EEF0F3;}
+.st-person{display:flex;align-items:center;gap:11px;padding:10px 14px;border-top:1px solid #EEF0F3;min-width:0;}
+.st-card-h+.st-person{border-top:0;}
+.st-av{width:34px;height:34px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:800;letter-spacing:.2px;}
+.st-av.ad{background:#1D1E24;color:#fff;}.st-av.srdc{background:#fee2e2;color:#991b1b;}.st-av.dc{background:#dbeafe;color:#1e40af;}.st-av.sa{background:#dcfce7;color:#166534;}.st-av.viewer{background:#ede9fe;color:#5b21b6;}
+.st-pmain{flex:1;min-width:0;}
+.st-pname{display:flex;align-items:center;gap:7px;min-width:0;}
+.st-nm{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.st-pname .role-tag{flex:none;}
+.st-pmeta{font-size:12px;color:var(--muted);display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;}
+.st-dot{color:#c4c8d0;}
+.st-ph{display:inline-flex;align-items:center;gap:4px;}
+.st-act{display:flex;gap:6px;flex:none;}
+.st-ib{width:32px;height:32px;border-radius:9px;border:1px solid var(--border);background:#fff;color:#4B5160;display:grid;place-items:center;cursor:pointer;flex:none;padding:0;}
+.st-ib:hover{background:#F3F4F7;color:var(--text);}
+.st-ib.del:hover{background:#fee2e2;color:#991b1b;border-color:#fecaca;}
+.st-lock{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--muted);background:#F3F4F7;border-radius:999px;padding:4px 9px;white-space:nowrap;flex:none;}
+.st-none{padding:14px;font-size:13px;color:var(--muted);}
+.st-slots{display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-top:1px solid #EEF0F3;}
+.st-add{display:flex;align-items:center;gap:7px;width:100%;border:1.5px dashed #CDD1D9;background:transparent;border-radius:9px;padding:8px 11px;font:inherit;font-size:12px;font-weight:700;color:#5B6170;cursor:pointer;text-align:left;}
+.st-add:hover{border-color:var(--red);color:var(--red-dark);background:var(--red-soft);}
+.st-crow{display:grid;grid-template-columns:minmax(150px,1.8fr) repeat(5,minmax(64px,1fr)) 34px;gap:10px;align-items:center;padding:11px 14px;border-top:1px solid #EEF0F3;font-size:13px;}
+.st-crow.st-chd{border-top:0;background:#FAFBFC;font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.6px;text-transform:uppercase;padding:10px 14px;}
+.st-k{display:none;}
+.st-ct{font-size:15px;font-weight:800;margin-bottom:4px;}
+.st-cd{font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:14px;}
+.st-cdrow{display:flex;gap:8px;align-items:center;margin-bottom:8px;max-width:420px;}
+.st-cdrow select,.st-cdrow input{flex:1;}
+.st-cdl{min-width:110px;font-weight:700;font-size:13px;}
+body.st-modal-open{overflow:hidden;}
+.st-modal{position:fixed;inset:0;background:rgba(17,18,24,.55);z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;}
+.st-dialog{background:var(--card);border-radius:16px;width:100%;max-width:560px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:var(--sh-lg);}
+.st-dh{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 20px 14px;border-bottom:1px solid var(--border);}
+.st-dt{font-size:18px;font-weight:800;letter-spacing:-.2px;}
+.st-ds{font-size:13px;color:var(--muted);margin-top:2px;}
+.st-db{padding:16px 20px;overflow-y:auto;}
+.st-db .fgrid{gap:14px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+.st-db .fg{margin-bottom:0;}
+.st-df{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px 16px;border-top:1px solid var(--border);}
+.st-note{background:#F3F4F7;border-radius:9px;padding:9px 12px;font-size:12px;color:#4B5160;line-height:1.45;}
+.st-note.warn{background:#FEF3C7;color:#92400E;}
+.st-picks{display:flex;flex-wrap:wrap;gap:6px;}
+.st-pick{display:inline-flex;align-items:center;gap:7px;border:1.5px solid var(--border);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--text);text-transform:none;letter-spacing:0;cursor:pointer;}
+.st-pick input{width:15px;height:15px;padding:0;margin:0;accent-color:var(--red);}
+.st-pick:has(input:checked){border-color:var(--red);background:var(--red-soft);color:var(--red-dark);}
+.st-pin{display:flex;gap:6px;}
+.st-pin input{flex:1;min-width:0;}
+.st-eye{flex:none;border:1.5px solid var(--border);background:#fff;border-radius:9px;padding:0 12px;font:inherit;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer;}
+@media(max-width:700px){
+  .st-title{font-size:21px;}
+  .st-tabs{width:100%;}
+  .st-tab{flex:1 1 auto;justify-content:center;padding:8px 6px;font-size:12px;gap:5px;}
+  .st-count{padding:1px 6px;}
+  .st-lockt{display:none;}
+  .st-search{max-width:none;flex-basis:100%;}
+  .st-chips{flex:1 1 100%;}
+  .st-addbtn{margin-left:0;width:100%;}
+  .st-grid,.st-rows2{grid-template-columns:1fr;}
+  .st-chd{display:none!important;}
+  .st-crow{display:flex;flex-wrap:wrap;gap:4px 14px;}
+  .st-cname{flex:1 1 60%;order:0;}
+  .st-cedit{order:1;}
+  .st-cf{order:2;font-size:12px;}
+  .st-k{display:inline;color:var(--muted);margin-right:4px;}
+  .st-cdl{min-width:90px;}
+}
+@media(max-width:600px){
+  .st-modal{align-items:flex-end;padding:0;}
+  .st-dialog{max-width:none;border-radius:18px 18px 0 0;max-height:92vh;}
+  .st-db .fgrid{grid-template-columns:1fr;}
+}
 </style>
 </head>
 <body>
@@ -428,7 +532,7 @@ input:focus,select:focus,textarea:focus,.ms-btn:focus{border-color:var(--red);bo
 </div>
 
 <div class="drill-overlay" id="drillOverlay" onclick="closeDrill()"></div>
-<div class="drill-sheet" id="drillSheet" style="position:relative;"><div class="drill-handle"></div><div id="drillContent"></div></div>
+<div class="drill-sheet" id="drillSheet" role="dialog" aria-modal="true" aria-label="Chapter history"><div class="drill-handle"></div><div id="drillContent"></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -2945,9 +3049,7 @@ function popSelects(){
   if(ec){const pv=ec.value;ec.innerHTML=opts;
     if(isSrdc()||isViewer()){if(pv)ec.value=pv;}
     else{ec.value=S.dcActiveChapter||S.user?.chapter||'';ec.disabled=true;}}
-  const mc=document.getElementById('mChapter');if(mc)mc.innerHTML=opts;
-  const mch2=document.getElementById('mChapters');
-  if(mch2){mch2.innerHTML=opts;}
+  const mc=document.getElementById('mChapter');if(mc){const pv=mc.value;mc.innerHTML=opts;if(pv)mc.value=pv;}
 }
 
 function isAreaDirector(){return['ad','ed'].includes(S.user?.role);}
@@ -4099,7 +4201,7 @@ function openDrill(ch){
   }
   document.getElementById('drillContent').innerHTML=`
     <button onclick="closeDrill()" style="position:absolute;top:16px;right:16px;background:var(--surface);border:none;border-radius:50%;width:32px;height:32px;font-size:18px;cursor:pointer;color:var(--muted);">x</button>
-    <div class="drill-title">${ch}</div>
+    <div class="drill-title">${esc(ch)}</div>
     <div class="drill-sub">${esc(chObj?.day||'')} - DC: ${esc(dc?.name||'-')} - Target: ${esc(chObj?.target||'-')} - Current: ${+lastE.membersClose||0}</div>
     <div class="sec-div">Monthly Net Add</div>
     <div class="month-grid">${months.map(m=>{const d=byM[m];return`<div class="month-card"><div class="month-lbl">${fmtM(m)}</div><div class="month-val" style="color:${d.net>0?'var(--green)':d.net<0?'var(--red)':'var(--text)'}">${d.net>0?'+':''}${d.net}</div><div class="month-sub">Up ${d.ind} Down ${d.drop}</div></div>`;}).join('')}</div>
@@ -4115,9 +4217,11 @@ function openDrill(ch){
     <div class="btn-row mt2">
       <button class="btn btn-navy btn-sm" onclick="S.callChapter='${jsArg(ch)}';closeDrill();switchTab('call')">Open in Call Mode -></button>
     </div>`;
-  show('drillOverlay');document.getElementById('drillSheet').classList.add('open');
+  show('drillOverlay');document.getElementById('drillOverlay').classList.add('open');
+  const sheet=document.getElementById('drillSheet');sheet.scrollTop=0;sheet.classList.add('open');
 }
-function closeDrill(){hide('drillOverlay');document.getElementById('drillSheet').classList.remove('open');}
+function closeDrill(){const o=document.getElementById('drillOverlay');if(o)o.classList.remove('open');hide('drillOverlay');document.getElementById('drillSheet')?.classList.remove('open');}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.getElementById('drillSheet')?.classList.contains('open'))closeDrill();});
 
 // DATA ENTRY ──
 function renderEntry(){
@@ -6504,123 +6608,361 @@ async function ensureMemberPhones(){
     if(S.tab==='settings')renderSettings();
   }catch(e){/* non-admins simply don't get phones */}
 }
+// Settings has three sections - People & logins, Chapters, General - rendered together
+// and switched without a re-render. Add / Edit open in a pop-up over the page; while one
+// is open a data refresh redraws only the page behind it, so a half-filled form survives.
+var ST_ICO={
+  search:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  edit:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  del:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>',
+  plus:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  phone:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z"/></svg>',
+  lock:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  close:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+};
+var ST_SECTIONS=[{id:'people',label:'People & logins'},{id:'chapters',label:'Chapters'},{id:'general',label:'General'}];
+var ST_RANK={ed:0,ad:1,srdc:2,viewer:3,dc:4,cd:4,sa1:5,sa2:6};
+function settingsSection(){
+  if(!ST_SECTIONS.some(function(s){return s.id===S.setSection;})){
+    var v='';try{v=localStorage.getItem('settingsSection')||'';}catch(e){}
+    S.setSection=ST_SECTIONS.some(function(s){return s.id===v;})?v:'people';
+  }
+  return S.setSection;
+}
+function setSettingsSection(id){
+  S.setSection=id;try{localStorage.setItem('settingsSection',id);}catch(e){}
+  ST_SECTIONS.forEach(function(s){
+    var p=document.getElementById('stPanel-'+s.id);if(p)p.classList.toggle('hidden',s.id!==id);
+    var t=document.getElementById('stTab-'+s.id);if(t)t.setAttribute('aria-selected',s.id===id?'true':'false');
+  });
+}
+function memberChapterList(m){return((m.chapters&&m.chapters.length)?m.chapters:[m.chapter]).filter(Boolean);}
+// Shorter role names for the people cards.
+function stRole(role){return isChapterDirectorRole(role)?'CD/DC':rl(role);}
+function stKind(role){return isSaRole(role)?'sa':isChapterDirectorRole(role)?'dc':'lead';}
+function stInitials(m){
+  if(isSaRole(m.role)){var num=String(m.name||'').match(/SA\s*(\d+)\s*$/i);return'SA'+(m.role==='sa2'&&num?num[1]:'');}
+  var w=String(m.name||'?').trim().split(/\s+/);
+  return((w[0]||'?').charAt(0)+(w.length>1?w[w.length-1].charAt(0):'')).toUpperCase();
+}
+function stScope(m){
+  if(m.chapters&&m.chapters.length)return m.chapters.join(', ');
+  if(m.role==='ad'&&hasManyAreas())return areaInfo(areaOf(m)).label+' region';
+  return(m.role==='ad'||m.role==='ed'||m.role==='viewer')&&hasManyAreas()?'Every region':'Whole Region';
+}
+// Who may add / change which login - the same rules the server enforces, so nobody is
+// shown a button that can only fail.
+function canAddRole(role){
+  if(role==='sa2')return isBniOffice();
+  if(isExecutiveDirector()||isBniOffice())return true;
+  if(S.user&&S.user.role==='ad')return role!=='ed'&&role!=='viewer';
+  if(isSeniorDirector())return role==='dc'||role==='sa1';
+  return false;
+}
+function canManageMember(m){
+  if(!m||!S.user)return false;
+  if(m.role==='sa2')return isBniOffice();
+  if(m.role==='ed')return isExecutiveDirector()||isBniOffice();
+  if(isExecutiveDirector()||isBniOffice())return true;
+  var mine=visibleChapterNames(),inScope=memberChapterList(m).every(function(c){return mine.indexOf(c)>=0;});
+  if(S.user.role==='ad')return m.role!=='viewer'&&inScope;
+  if(isSeniorDirector())return['dc','cd','sa1'].indexOf(m.role)>=0&&inScope;
+  return false;
+}
+function stPersonRow(m,opts){
+  var ph=(S.memberPhones&&S.memberPhones[m.id])||'',chs=memberChapterList(m),meta=[];
+  if(opts.lead)meta.push(esc(stScope(m)));
+  else if(chs.length>1)meta.push('Also '+esc(chs.filter(function(c){return c!==opts.chapter;}).join(', ')));
+  if(ph)meta.push('<span class="st-ph">'+ST_ICO.phone+esc(ph)+'</span>');
+  if(m.reportsTo)meta.push('Reports to '+esc(m.reportsTo));
+  var q=[m.name,rl(m.role),chs.join(' '),ph,m.reportsTo||''].join(' ').toLowerCase();
+  var act='';
+  if(canManageMember(m))act='<div class="st-act"><button type="button" class="st-ib" title="Edit" aria-label="Edit '+esc(m.name)+'" onclick="editMember(this.dataset.id)" data-id="'+esc(m.id)+'">'+ST_ICO.edit+'</button>'
+    +'<button type="button" class="st-ib del" title="Remove" aria-label="Remove '+esc(m.name)+'" onclick="delMember(this.dataset.id)" data-id="'+esc(m.id)+'">'+ST_ICO.del+'</button></div>';
+  // A chapter's second SA login is managed by the BNI Office account only.
+  else if(m.role==='sa2')act='<span class="st-lock" title="Only the BNI Office account can change this login">'+ST_ICO.lock+'<span class="st-lockt">Managed by </span>BNI Office</span>';
+  return '<div class="st-person" data-p="'+stKind(m.role)+'" data-q="'+esc(q)+'"><div class="st-av '+roleClass(m.role)+'">'+esc(stInitials(m))+'</div>'
+    +'<div class="st-pmain"><div class="st-pname"><span class="st-nm">'+esc(m.name)+'</span><span class="role-tag '+roleClass(m.role)+'">'+stRole(m.role)+'</span></div>'
+    +(meta.length?'<div class="st-pmeta">'+meta.join('<span class="st-dot">&middot;</span>')+'</div>':'')+'</div>'+act+'</div>';
+}
+function stChapterCard(ch,mems){
+  var has=function(f){return mems.some(function(m){return f(m.role);});};
+  var hasDc=has(isChapterDirectorRole),hasSa=has(function(r){return r==='sa1';});
+  var h='<div class="st-card st-chcard" data-card="1" data-ch="'+esc(ch.name)+'"><div class="st-card-h"><div><div class="st-card-name">'+esc(ch.name)+'</div>'
+    +'<div class="st-card-meta">'+esc(ch.day||'')+(hasManyAreas()?' &middot; '+esc(areaInfo(areaOf(ch)).label):'')+'</div></div>'
+    +'<span class="st-n">'+mems.length+' login'+(mems.length===1?'':'s')+'</span></div>';
+  h+=mems.length?mems.map(function(m){return stPersonRow(m,{chapter:ch.name});}).join(''):'<div class="st-none">No logins yet</div>';
+  var slots=[];
+  var slot=function(role,kind,label){return '<button type="button" class="st-add" data-p="'+kind+'" data-ch="'+esc(ch.name)+'" onclick="addMemberFor(\''+role+'\',this.dataset.ch)">'+ST_ICO.plus+label+'</button>';};
+  if(!hasDc&&canAddRole('dc'))slots.push(slot('dc','dc','Add Chapter Director'));
+  if(!hasSa&&canAddRole('sa1'))slots.push(slot('sa1','sa','Add SA login'));
+  if(hasSa&&isBniOffice())slots.push(slot('sa1','sa','Add another SA login ('+esc(nextSaName(ch.name))+')'));
+  if(slots.length)h+='<div class="st-slots">'+slots.join('')+'</div>';
+  return h+'</div>';
+}
 function renderSettings(){
   var el=document.getElementById('tab-settings');if(!el)return;
   if(isAreaDirector()&&!S.memberPhones){S.memberPhones={};ensureMemberPhones();}
-  var scopeChapters=visibleChapters();
-  var scopeNames=visibleChapterNames();
-  var byChap={};
-  S.members.forEach(function(m){if(['ad','srdc','viewer'].includes(m.role))return;var ch=m.chapter||(m.chapters&&m.chapters[0])||'Other';if(!scopeNames.includes(ch))return;if(!byChap[ch])byChap[ch]=[];byChap[ch].push(m);});
-  var memHtml='';
-  scopeChapters.forEach(function(ch){
-    var mems=byChap[ch.name]||[];if(!mems.length)return;
-    memHtml+='<div style="margin-bottom:13px;"><div style="font-weight:800;font-size:13px;color:var(--navy);padding:5px 0 4px;border-bottom:1px solid var(--border);margin-bottom:2px;">'+esc(ch.name)+'</div>';
-    mems.forEach(function(m){
-      var mph=(S.memberPhones&&S.memberPhones[m.id])||'';
-      memHtml+='<div class="s-row"><div><span style="font-weight:600">'+esc(m.name)+'</span> <span class="role-tag '+roleClass(m.role)+'">'+rl(m.role)+'</span><span class="tm" style="margin-left:6px;">'+esc((m.chapters||[m.chapter]).join(', '))+'</span>'+(mph?'<span class="tm" style="margin-left:6px;">📞 '+esc(mph)+'</span>':'')+(m.reportsTo?'<span class="tm" style="margin-left:6px;">Reports to: '+esc(m.reportsTo)+'</span>':'')+'</div>';
-      memHtml+='<div style="display:flex;gap:5px;"><button class="btn btn-secondary btn-sm" onclick="editMember(this.dataset.id)" data-id="'+esc(m.id)+'">Edit</button>';
-      memHtml+='<button class="btn btn-sm" style="background:#fee2e2;color:#991b1b" onclick="delMember(this.dataset.id)" data-id="'+esc(m.id)+'">&#x2715;</button></div></div>';
-    });
-    memHtml+='</div>';
+  var section=settingsSection(),kind=S.setKind||'all';
+  var scopeChapters=visibleChapters(),scopeNames=visibleChapterNames();
+  var byRank=function(a,b){return(ST_RANK[a.role]||9)-(ST_RANK[b.role]||9)||String(a.name).localeCompare(String(b.name));};
+  // A chapter's logins - a Director of two chapters is listed under both.
+  var byChap={},people={};
+  S.members.forEach(function(m){
+    if(['ad','ed','srdc','viewer'].includes(m.role))return;
+    memberChapterList(m).forEach(function(ch){if(scopeNames.indexOf(ch)<0)return;(byChap[ch]=byChap[ch]||[]).push(m);people[m.id]=1;});
   });
+  Object.keys(byChap).forEach(function(k){byChap[k].sort(byRank);});
   var regional=S.members.filter(function(m){return ['ad','ed','srdc','viewer'].includes(m.role)&&(isAreaDirector()||isViewer()||m.id===S.user?.id||m.name===S.user?.reportsTo);});
   // With one region on screen, the other region's Area Director and Senior Directors are left out.
   if(areaView()!=='all'){var _vis=visibleChapterNames();regional=regional.filter(function(m){if(m.role==='ad')return areaOf(m)===areaView();if(m.role==='srdc'){var mc=(m.chapters||[m.chapter]).filter(Boolean);return!mc.length||mc.some(function(c){return _vis.indexOf(c)>=0;});}return true;});}
-  var regionalHtml=regional.length?regional.map(function(m){var rph=(S.memberPhones&&S.memberPhones[m.id])||'';return '<div class="s-row"><div><span style="font-weight:600">'+esc(m.name)+'</span> <span class="role-tag '+roleClass(m.role)+'">'+rl(m.role)+'</span><span class="tm" style="margin-left:6px;">'+esc((m.chapters&&m.chapters.length)?m.chapters.join(', '):(m.role==='ad'&&hasManyAreas()?areaInfo(areaOf(m)).label+' region':(m.role==='ad'||m.role==='ed'||m.role==='viewer')&&hasManyAreas()?'Every region':'Whole Region'))+'</span>'+(rph?'<span class="tm" style="margin-left:6px;">📞 '+esc(rph)+'</span>':'')+(m.reportsTo?'<span class="tm" style="margin-left:6px;">Reports to: '+esc(m.reportsTo)+'</span>':'')+'</div><div style="display:flex;gap:5px;"><button class="btn btn-secondary btn-sm" onclick="editMember(this.dataset.id)" data-id="'+esc(m.id)+'">Edit</button><button class="btn btn-sm" style="background:#fee2e2;color:#991b1b" onclick="delMember(this.dataset.id)" data-id="'+esc(m.id)+'">&#x2715;</button></div></div>';}).join(''):'<div class="tm" style="padding:8px 0;">No regional accounts added yet</div>';
-  var chapterListHtml=scopeChapters.map(function(c){return '<div class="s-row"><div><span style="font-weight:700">'+esc(c.name)+'</span><span class="tm"> - '+esc(c.day)+' - Target: '+esc(c.target||'-')+(hasManyAreas()?' - '+esc(areaInfo(areaOf(c)).label):'')+'</span></div><button class="btn btn-secondary btn-sm" onclick="editChapter(this.dataset.id)" data-id="'+esc(c.id)+'">Edit</button></div>';}).join('');
-  var h='';
-  h+='<div class="card"><div class="sec-hdr"><div class="sec-title">Leadership Members & PINs</div><button class="btn btn-primary btn-sm" onclick="showMemberForm()">+ Add Person</button></div>';
-  h+='<div id="memberList">'+(memHtml||'<div class="empty">No members</div>')+'</div></div>';
-  h+='<div class="card hidden" id="memberFormCard">';
-  h+='<div class="card-t" id="memberFormTitle">Add Member</div><input type="hidden" id="editMemberId">';
-  h+='<div class="fgrid">';
-  h+='<div class="fg"><label>Full Name</label><input type="text" id="mName"></div>';
-  h+='<div class="fg"><label>Role</label><select id="mRole" onchange="toggleChaptersField()"><option value="ed">Executive Director</option><option value="ad">Area Director</option><option value="srdc">Senior Director</option><option value="dc">Chapter Director (CD/DC)</option><option value="sa1">SA1</option><option value="sa2">SA2</option><option value="viewer">Viewer</option></select></div>';
-  h+='<div class="fg" id="singleChapField"><label>Chapter</label><select id="mChapter" onchange="syncSaName()"></select></div>';
-  h+='<div class="fg full hidden" id="multiChapField"><label>Chapters (hold Ctrl/Cmd for multiple)</label><select id="mChapters" multiple style="height:120px;"></select></div>';
-  h+='<div class="fg full"><label>Reports To</label><input type="text" id="mReportsTo" placeholder="Area Director or Senior Director name"></div>';
-  if(canSetRegions())h+='<div class="fg hidden" id="mAreaField"><label>Region</label><select id="mArea">'+AREAS.map(function(a){return'<option value="'+a.id+'">'+esc(a.label)+'</option>';}).join('')+'</select></div>';
-  h+='<div class="fg"><label>Contact Number</label><input type="tel" id="mPhone" placeholder="10-digit mobile"></div>';
-  h+='<div class="fg"><label>PIN (6 digits)</label><input type="password" id="mPin" maxlength="6" placeholder="......"></div>';
-  h+='</div><div class="btn-row"><button class="btn btn-primary" onclick="saveMember()">Save</button><button class="btn btn-secondary" onclick="cancelMemberForm()">Cancel</button></div></div>';
-  h+='<div class="card"><div class="sec-hdr"><div class="sec-title">Regional Accounts</div></div><div>'+regionalHtml+'</div></div>';
-  h+='<div class="card"><div class="sec-hdr"><div class="sec-title">Chapters</div><button class="btn btn-primary btn-sm" onclick="showChapterForm()">+ Add Chapter</button></div>';
-  h+='<div id="chapterList">'+chapterListHtml+'</div></div>';
-  h+='<div class="card hidden" id="chapterFormCard">';
-  h+='<div class="card-t" id="chapterFormTitle">Add Chapter</div><input type="hidden" id="editChapterId">';
-  h+='<div class="fgrid">';
-  h+='<div class="fg"><label>Chapter Name</label><input type="text" id="fName" oninput="prefillChapterOpening()"></div>';
-  h+='<div class="fg"><label>Meeting Day</label><select id="fDay"><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Friday</option><option>Saturday</option></select></div>';
-  h+='<div class="fg"><label>Tenure</label><select id="fTenure"><option value="apr">Apr-Sep</option><option value="oct">Oct-Mar</option></select></div>';
-  h+='<div class="fg"><label>Member Target</label><input type="number" id="fTarget"></div>';
-  if(canSetRegions())h+='<div class="fg"><label>Region</label><select id="fArea">'+AREAS.map(function(a){return'<option value="'+a.id+'">'+esc(a.label)+'</option>';}).join('')+'</select></div>';
-  h+='<div class="fg"><label>Opening Members <span class="tm">(auto from TLR)</span></label><input type="number" id="fOpening" min="0" placeholder="matched from the TLR"><div class="tm" id="fOpeningHint" style="margin-top:4px;"></div></div>';
-  h+='</div><div class="btn-row"><button class="btn btn-primary" onclick="saveChapter()">Save</button><button class="btn btn-secondary" onclick="cancelChapterForm()">Cancel</button></div></div>';
-  if(isExecutiveDirector()){
-    h+='<div class="card"><div class="card-t">BNI Office Login PIN</div>';
-    h+='<div class="tm" style="margin-bottom:8px;">Only the Executive Director can reset the BNI Office master login PIN.</div>';
-    h+='<div style="display:flex;gap:8px;max-width:260px;"><input type="password" id="newSrPin" placeholder="New PIN" maxlength="6" style="flex:1;"><button class="btn btn-navy btn-sm" onclick="changeSrPin()">Update</button></div></div>';
-  }
+  regional.sort(byRank);regional.forEach(function(m){people[m.id]=1;});
+  var counts={people:Object.keys(people).length,chapters:scopeChapters.length};
+
+  var h='<div class="st-head"><div><h2 class="st-title">Settings</h2><div class="st-sub">Logins, chapters and the team call day'+(showRegionNames()&&areaView()!=='all'?' &middot; '+esc(areaInfo(areaView()).label):'')+'</div></div></div>';
+  h+='<div class="st-tabs" role="tablist" aria-label="Settings sections">'+ST_SECTIONS.map(function(s){
+    return '<button type="button" role="tab" class="st-tab" id="stTab-'+s.id+'" aria-controls="stPanel-'+s.id+'" aria-selected="'+(s.id===section)+'" onclick="setSettingsSection(\''+s.id+'\')">'+s.label+(counts[s.id]!=null?'<span class="st-count">'+counts[s.id]+'</span>':'')+'</button>';
+  }).join('')+'</div>';
+
+  // People & logins
+  h+='<section id="stPanel-people" role="tabpanel" aria-labelledby="stTab-people"'+(section!=='people'?' class="hidden"':'')+'>';
+  h+='<div class="st-tools"><div class="st-search">'+ST_ICO.search+'<input type="search" id="stQuery" placeholder="Search name, chapter or phone" aria-label="Search people" value="'+esc(S.setQuery||'')+'" oninput="S.setQuery=this.value;applySettingsFilter()"></div>';
+  h+='<div class="st-chips" role="group" aria-label="Show">'+[['all','Everyone'],['lead','Leadership'],['dc','Chapter Directors'],['sa','SA logins']].map(function(k){
+    return '<button type="button" class="st-chip" data-kind="'+k[0]+'" aria-pressed="'+(kind===k[0])+'" onclick="setSettingsKind(this.dataset.kind)">'+k[1]+'</button>';
+  }).join('')+'</div>';
+  if(['dc','sa1','srdc','ad','viewer','ed'].some(canAddRole))h+='<button type="button" class="btn btn-primary st-addbtn" onclick="showMemberForm()">'+ST_ICO.plus+'Add person</button>';
+  h+='</div>';
+  h+='<div class="st-group" data-group="lead"><div class="st-sec"><span>Region leadership</span><span class="st-n">'+regional.length+'</span></div><div class="st-card">'
+    +(regional.length?'<div class="st-rows2">'+regional.map(function(m){return stPersonRow(m,{lead:true});}).join('')+'</div>':'<div class="st-none">No regional accounts added yet</div>')+'</div></div>';
+  h+='<div class="st-group" data-group="chapters"><div class="st-sec"><span>Chapter logins</span><span class="st-n">'+scopeChapters.length+' chapter'+(scopeChapters.length===1?'':'s')+'</span></div>'
+    +(scopeChapters.length?'<div class="st-grid">'+scopeChapters.map(function(ch){return stChapterCard(ch,byChap[ch.name]||[]);}).join('')+'</div>':'<div class="st-card"><div class="st-none">No chapters</div></div>')+'</div>';
+  h+='<div class="empty hidden" id="stNoMatch">No one matches your search.</div></section>';
+
+  // Chapters
+  h+='<section id="stPanel-chapters" role="tabpanel" aria-labelledby="stTab-chapters"'+(section!=='chapters'?' class="hidden"':'')+'>';
+  h+='<div class="st-tools"><div class="st-hint">Meeting day, tenure and member target of each chapter.</div><button type="button" class="btn btn-primary st-addbtn" onclick="showChapterForm()">'+ST_ICO.plus+'Add chapter</button></div>';
+  h+='<div class="st-card"><div class="st-crow st-chd"><div>Chapter</div><div>Meets</div><div>Tenure</div><div>Target</div><div>Opening</div><div>Logins</div><div></div></div>';
+  h+=scopeChapters.map(function(c){
+    var f=function(k,v){return '<div class="st-cf"><span class="st-k">'+k+'</span>'+v+'</div>';};
+    return '<div class="st-crow"><div class="st-cname"><div class="st-card-name">'+esc(c.name)+'</div>'+(hasManyAreas()?'<div class="st-card-meta">'+esc(areaInfo(areaOf(c)).label)+'</div>':'')+'</div>'
+      +f('Meets',esc(c.day||'-'))+f('Tenure',c.tenure==='oct'?'Oct - Mar':'Apr - Sep')+f('Target',esc(c.target||'-'))+f('Opening',c.openingMembers!=null?esc(c.openingMembers):'-')+f('Logins',(byChap[c.name]||[]).length)
+      +'<div class="st-cedit"><button type="button" class="st-ib" title="Edit" aria-label="Edit '+esc(c.name)+'" onclick="editChapter(this.dataset.id)" data-id="'+esc(c.id)+'">'+ST_ICO.edit+'</button></div></div>';
+  }).join('')||'<div class="st-none">No chapters</div>';
+  h+='</div></section>';
+
+  // General
   var callAreas=callDayAreas(),nameCallAreas=callAreas.length>1||showRegionNames();
-  h+='<div class="card"><div class="card-t">Team Call Day</div>';
-  h+='<div class="tm" style="margin-bottom:12px;">The day '+(callAreas.length>1?'each region runs its':'you run your')+' weekly team call - change it whenever the call moves'+(callAreas.length>1?'; each region keeps its own day':'')+'. This only changes wording shown in-app (e.g. the Attendance report) - chapter meeting days stay set per chapter, and week/data calculations are unaffected.</div>';
+  h+='<section id="stPanel-general" role="tabpanel" aria-labelledby="stTab-general"'+(section!=='general'?' class="hidden"':'')+'><div class="st-grid2">';
+  h+='<div class="st-card st-pad"><div class="st-ct">Team call day</div>';
+  h+='<div class="st-cd">The day '+(callAreas.length>1?'each region runs its':'you run your')+' weekly team call - change it whenever the call moves'+(callAreas.length>1?'; each region keeps its own day':'')+'. This only changes wording shown in-app (e.g. the Attendance report) - chapter meeting days stay set per chapter, and week/data calculations are unaffected.</div>';
   callAreas.forEach(function(a){
     var day=callDayFor(a);
-    h+='<div style="display:flex;gap:8px;align-items:center;max-width:'+(nameCallAreas?'400':'260')+'px;margin-bottom:8px;">'
-      +(nameCallAreas?'<div style="min-width:120px;font-weight:700;font-size:13px;">'+esc(areaInfo(a).label)+'</div>':'')
-      +'<select id="srCallDaySelect-'+a+'" aria-label="'+esc(areaInfo(a).label)+' team call day" style="flex:1;">'+DAYS.map(function(d){return '<option'+(day===d?' selected':'')+'>'+d+'</option>';}).join('')+'</select>'
+    h+='<div class="st-cdrow">'+(nameCallAreas?'<div class="st-cdl">'+esc(areaInfo(a).label)+'</div>':'')
+      +'<select id="srCallDaySelect-'+a+'" aria-label="'+esc(areaInfo(a).label)+' team call day">'+DAYS.map(function(d){return '<option'+(day===d?' selected':'')+'>'+d+'</option>';}).join('')+'</select>'
       +'<button class="btn btn-navy btn-sm" onclick="saveSrCallDay(\''+a+'\')">Update</button></div>';
   });
   h+='</div>';
-  el.innerHTML=h;
-  popSelects();
+  if(isExecutiveDirector()){
+    h+='<div class="st-card st-pad"><div class="st-ct">BNI Office login PIN</div>';
+    h+='<div class="st-cd">Only the Executive Director can reset the BNI Office master login PIN.</div>';
+    h+='<div class="st-cdrow"><input type="password" id="newSrPin" placeholder="New 6-digit PIN" maxlength="6" inputmode="numeric" autocomplete="new-password"><button class="btn btn-navy btn-sm" onclick="changeSrPin()">Update</button></div></div>';
+  }
+  h+='</div></section>';
+
+  var page=document.getElementById('setPage');
+  if(S.setModal&&page&&page.parentNode===el){page.innerHTML=h;}
+  else{
+    S.setModal=null;document.body.classList.remove('st-modal-open');
+    el.innerHTML='<div id="setPage">'+h+'</div>'+stMemberModal()+stChapterModal();
+    popSelects();
+  }
+  applySettingsFilter();
 }
+function stMemberModal(){
+  var groups=[['Region leadership',[['ed','Executive Director'],['ad','Area Director'],['srdc','Senior Director'],['viewer','Viewer']]],
+    ['Chapter logins',[['dc','Chapter Director (CD/DC)'],['sa1','SA']]]];
+  var opts=groups.map(function(g){
+    var o=g[1].filter(function(r){return canAddRole(r[0]);}).map(function(r){return '<option value="'+r[0]+'">'+r[1]+'</option>';}).join('');
+    return o?'<optgroup label="'+g[0]+'">'+o+'</optgroup>':'';
+  }).join('');
+  var h='<div class="st-modal hidden" id="memberFormCard" onclick="if(event.target===this)cancelMemberForm()">';
+  h+='<div class="st-dialog" role="dialog" aria-modal="true" aria-labelledby="memberFormTitle">';
+  h+='<div class="st-dh"><div><div class="st-dt" id="memberFormTitle">Add person</div><div class="st-ds" id="memberFormSub">A new login for the dashboard</div></div><button type="button" class="st-ib" onclick="cancelMemberForm()" aria-label="Close">'+ST_ICO.close+'</button></div>';
+  h+='<div class="st-db"><input type="hidden" id="editMemberId"><div class="fgrid">';
+  h+='<div class="fg"><label for="mRole">Role</label><select id="mRole" onchange="toggleChaptersField()">'+opts+'</select></div>';
+  h+='<div class="fg" id="singleChapField"><label for="mChapter">Chapter</label><select id="mChapter" onchange="syncSaName()"></select></div>';
+  if(canSetRegions())h+='<div class="fg hidden" id="mAreaField"><label for="mArea">Region</label><select id="mArea">'+AREAS.map(function(a){return'<option value="'+a.id+'">'+esc(a.label)+'</option>';}).join('')+'</select></div>';
+  h+='<div class="fg full hidden" id="multiChapField"><label id="mChaptersLabel">Chapters</label><div class="st-picks" id="mChaptersPick">'
+    +visibleChapters().map(function(c){return '<label class="st-pick"><input type="checkbox" value="'+esc(c.name)+'"><span>'+esc(c.name)+'</span></label>';}).join('')+'</div></div>';
+  h+='<div class="st-note full hidden" id="mRoleNote"></div>';
+  h+='<div class="fg full"><label for="mName">Full name</label><input type="text" id="mName" autocomplete="off"></div>';
+  h+='<div class="fg"><label for="mPhone">Contact number</label><input type="tel" id="mPhone" placeholder="10-digit mobile"></div>';
+  h+='<div class="fg"><label for="mPin">PIN</label><div class="st-pin"><input type="password" id="mPin" maxlength="6" inputmode="numeric" autocomplete="new-password" placeholder="6 digits"><button type="button" class="st-eye" id="mPinEye" onclick="toggleMemberPin()">Show</button></div><div class="tm" id="mPinHint"></div></div>';
+  h+='<div class="fg full"><label for="mReportsTo">Reports to</label><input type="text" id="mReportsTo" placeholder="Left blank, it is taken from the chapter\'s Senior Director"></div>';
+  h+='</div></div>';
+  h+='<div class="st-df"><button type="button" class="btn btn-secondary" onclick="cancelMemberForm()">Cancel</button><button type="button" class="btn btn-primary" id="mSaveBtn" onclick="saveMember()">Save</button></div>';
+  return h+'</div></div>';
+}
+function stChapterModal(){
+  var h='<div class="st-modal hidden" id="chapterFormCard" onclick="if(event.target===this)cancelChapterForm()">';
+  h+='<div class="st-dialog" role="dialog" aria-modal="true" aria-labelledby="chapterFormTitle">';
+  h+='<div class="st-dh"><div><div class="st-dt" id="chapterFormTitle">Add Chapter</div><div class="st-ds">Meeting day, tenure and member target</div></div><button type="button" class="st-ib" onclick="cancelChapterForm()" aria-label="Close">'+ST_ICO.close+'</button></div>';
+  h+='<div class="st-db"><input type="hidden" id="editChapterId"><div class="fgrid">';
+  h+='<div class="fg full"><label for="fName">Chapter name</label><input type="text" id="fName" oninput="prefillChapterOpening()"></div>';
+  h+='<div class="fg"><label for="fDay">Meeting day</label><select id="fDay"><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Friday</option><option>Saturday</option></select></div>';
+  h+='<div class="fg"><label for="fTenure">Tenure</label><select id="fTenure"><option value="apr">Apr-Sep</option><option value="oct">Oct-Mar</option></select></div>';
+  h+='<div class="fg"><label for="fTarget">Member target</label><input type="number" id="fTarget" min="0"></div>';
+  if(canSetRegions())h+='<div class="fg"><label for="fArea">Region</label><select id="fArea">'+AREAS.map(function(a){return'<option value="'+a.id+'">'+esc(a.label)+'</option>';}).join('')+'</select></div>';
+  h+='<div class="fg full"><label for="fOpening">Opening members <span class="tm">(auto from TLR)</span></label><input type="number" id="fOpening" min="0" placeholder="matched from the TLR"><div class="tm" id="fOpeningHint"></div></div>';
+  h+='</div></div>';
+  h+='<div class="st-df"><button type="button" class="btn btn-secondary" onclick="cancelChapterForm()">Cancel</button><button type="button" class="btn btn-primary" onclick="saveChapter()">Save</button></div>';
+  return h+'</div></div>';
+}
+function setSettingsKind(k){
+  S.setKind=k;
+  document.querySelectorAll('#stPanel-people .st-chip').forEach(function(b){b.setAttribute('aria-pressed',b.dataset.kind===k?'true':'false');});
+  applySettingsFilter();
+}
+// Search box + Everyone / Leadership / Directors / SA chips. A search on a chapter's name
+// shows that chapter's whole card.
+function applySettingsFilter(){
+  var q=String(S.setQuery||'').trim().toLowerCase(),k=S.setKind||'all',any=false;
+  var rowOk=function(r,chapterHit){
+    if(k!=='all'&&r.dataset.p!==k)return false;
+    if(!q||chapterHit)return true;
+    return!r.classList.contains('st-add')&&(r.dataset.q||'').indexOf(q)>=0;
+  };
+  document.querySelectorAll('#stPanel-people [data-group]').forEach(function(g){
+    var gAny=false,cards=g.querySelectorAll('[data-card]');
+    if(cards.length)cards.forEach(function(c){
+      var hit=!!q&&(c.dataset.ch||'').toLowerCase().indexOf(q)>=0,cAny=false;
+      c.querySelectorAll('[data-p]').forEach(function(r){var ok=rowOk(r,hit);r.classList.toggle('hidden',!ok);if(ok)cAny=true;});
+      var showCard=cAny||(!q&&k==='all');c.classList.toggle('hidden',!showCard);if(showCard)gAny=true;
+    });
+    else g.querySelectorAll('[data-p]').forEach(function(r){var ok=rowOk(r,false);r.classList.toggle('hidden',!ok);if(ok)gAny=true;});
+    if(!q&&k==='all')gAny=true;
+    g.classList.toggle('hidden',!gAny);if(gAny)any=true;
+  });
+  var nm=document.getElementById('stNoMatch');if(nm)nm.classList.toggle('hidden',any||(!q&&(S.setKind||'all')==='all'));
+}
+function openSetModal(id,focusId){
+  S.setModal=id;show(id);document.body.classList.add('st-modal-open');
+  setTimeout(function(){var f=document.getElementById(focusId);if(f&&!f.disabled&&!f.readOnly)f.focus();},30);
+}
+function closeSetModal(id){hide(id);if(S.setModal===id)S.setModal=null;document.body.classList.remove('st-modal-open');}
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Escape'||!S.setModal)return;
+  if(S.setModal==='chapterFormCard')cancelChapterForm();else cancelMemberForm();
+});
 
-
-// Support Ambassador logins are named "<Chapter> SA" - fill and lock the name field.
+// Support Ambassador logins. A chapter's first SA login is always "<Chapter> SA". When the
+// chapter already has one, a new SA login is an additional one, which only the BNI Office
+// adds: left blank, its name is "<Chapter> SA<n>" - its 2nd SA login SA2, its 3rd SA3 ...,
+// or the Office types a name - and can rename it later. The server decides the same way.
 function isSaRole(role){return role==='sa1'||role==='sa2';}
+function saNameKey(name){return String(name||'').toLowerCase().replace(/\s+/g,'');}
+function nextSaName(chapter,exceptId){
+  var taken={},inChapter=0;
+  S.members.forEach(function(m){if(!isSaRole(m.role)||m.id===exceptId)return;taken[saNameKey(m.name)]=1;if(memberChapterList(m).indexOf(chapter)>=0)inChapter++;});
+  // Which SA login of the chapter this is; a number whose name is already taken is skipped.
+  for(var n=Math.max(2,inChapter+1);;n++){if(!taken[saNameKey(chapter+' SA'+n)])return chapter+' SA'+n;}
+}
+function ordinal(n){var t=n%100;return n+((t>10&&t<14)?'th':(['th','st','nd','rd'][n%10]||'th'));}
+// What the SA login in the form will be, for the chosen chapter.
+function saPlan(chapter){
+  var id=document.getElementById('editMemberId')?.value||'',prev=id?S.members.find(function(m){return m.id===id;}):null;
+  var others=S.members.filter(function(m){return isSaRole(m.role)&&m.id!==id&&memberChapterList(m).indexOf(chapter)>=0;});
+  var first=others.find(function(m){return m.role==='sa1';});
+  var keeps=prev&&isSaRole(prev.role)&&memberChapterList(prev).indexOf(chapter)>=0;
+  var role=keeps?prev.role:first?'sa2':'sa1';
+  return{role:role,editing:!!prev,first:first,nth:others.length+1,auto:role==='sa1'?chapter+' SA':nextSaName(chapter,id)};
+}
 function syncSaName(){
   var role=document.getElementById('mRole')?.value,nm=document.getElementById('mName');if(!nm)return;
+  var note=document.getElementById('mRoleNote'),save=document.getElementById('mSaveBtn'),t='',blocked=false;
+  var unlock=function(){if(nm.readOnly){nm.readOnly=false;nm.style.background='';nm.title='';}if(nm.dataset.auto==='1'){nm.value='';nm.dataset.auto='';}};
   if(isSaRole(role)){
     var ch=document.getElementById('mChapter')?.value||'';
-    nm.value=ch?ch+' SA':'';nm.readOnly=true;nm.style.background='var(--bg)';nm.title='Support Ambassador logins are always named "<Chapter> SA"';
-  }else if(nm.readOnly){nm.readOnly=false;nm.style.background='';nm.title='';}
+    if(!ch){unlock();nm.placeholder='Choose the chapter first';t='Choose the chapter. Its first SA login is named "<Chapter> SA".';}
+    else{
+      var p=saPlan(ch),firstName=p.first?p.first.name:ch+' SA';
+      if(p.role==='sa1'){
+        nm.value=p.auto;nm.dataset.auto='1';nm.readOnly=true;nm.style.background='var(--surface)';nm.placeholder='';
+        nm.title='A chapter\'s first SA login is always named "<Chapter> SA"';
+        t='The chapter\'s SA login, named "'+p.auto+'".';
+      }else{
+        unlock();nm.placeholder=p.auto+' (leave blank for this name)';
+        if(!isBniOffice()){blocked=true;t=p.editing?'An additional SA login of '+ch+'. Only the BNI Office can change it.':ch+' already has its SA login ('+firstName+'). Only the BNI Office can add another SA login.';}
+        else if(p.editing)t='An additional SA login of '+ch+'. Type a new name to rename it, or leave the name blank to call it "'+p.auto+'".';
+        else t=ch+' already has an SA login ('+firstName+'), so this will be its '+ordinal(p.nth)+' SA login. Leave the name blank to call it "'+p.auto+'", or type another name.';
+      }
+    }
+  }else{unlock();nm.placeholder='';}
+  if(note){note.textContent=t;note.classList.toggle('hidden',!t);note.classList.toggle('warn',blocked);}
+  if(save)save.disabled=blocked;
+}
+function pickedChapters(){return Array.from(document.querySelectorAll('#mChaptersPick input')).filter(function(i){return i.checked;}).map(function(i){return i.value;});}
+function setPickedChapters(list){document.querySelectorAll('#mChaptersPick input').forEach(function(i){i.checked=list.indexOf(i.value)>=0;});}
+function toggleMemberPin(){
+  var p=document.getElementById('mPin'),b=document.getElementById('mPinEye');if(!p)return;
+  var showIt=p.type==='password';p.type=showIt?'text':'password';if(b)b.textContent=showIt?'Hide':'Show';
 }
 function toggleChaptersField(){
   const role=document.getElementById('mRole')?.value;
-  const isViewer=role==='viewer'||role==='ad'||role==='ed';const isDC=role==='dc'||role==='srdc';
-  document.getElementById('singleChapField')?.classList.toggle('hidden',isViewer);
-  document.getElementById('multiChapField')?.classList.toggle('hidden',!isDC);
-  if(isDC)document.getElementById('singleChapField')?.classList.add('hidden');
-  else if(!isViewer)document.getElementById('singleChapField')?.classList.remove('hidden');
+  const noChapter=role==='viewer'||role==='ad'||role==='ed',multi=role==='dc'||role==='cd'||role==='srdc';
+  document.getElementById('singleChapField')?.classList.toggle('hidden',noChapter||multi);
+  document.getElementById('multiChapField')?.classList.toggle('hidden',!multi);
   document.getElementById('mAreaField')?.classList.toggle('hidden',role!=='ad');
+  var lbl=document.getElementById('mChaptersLabel');if(lbl)lbl.textContent=role==='srdc'?'Chapters they oversee':'Chapters';
   // Only the BNI Office master account may set/reset an Executive Director's PIN.
-  var mPinEl=document.getElementById('mPin');
-  if(mPinEl){var edLocked=(role==='ed'&&!isBniOffice());mPinEl.disabled=edLocked;if(edLocked){mPinEl.value='';mPinEl.placeholder='Only the BNI Office account can reset the ED PIN';}else if(mPinEl.placeholder!=='....'){mPinEl.placeholder='....';}}
+  var editing=!!document.getElementById('editMemberId')?.value,edLocked=role==='ed'&&!isBniOffice();
+  var mPinEl=document.getElementById('mPin'),hint=document.getElementById('mPinHint');
+  if(mPinEl){mPinEl.disabled=edLocked;if(edLocked)mPinEl.value='';mPinEl.placeholder=edLocked?'Set by the BNI Office':editing?'Leave blank to keep':'6 digits';}
+  if(hint)hint.textContent=edLocked?'Only the BNI Office account can set or reset the Executive Director PIN.':editing?'Leave blank to keep the current PIN.':'6 digits - share it with the person privately.';
   syncSaName();
 }
 
 function clearMemberForm(){
   ['editMemberId','mName','mPin','mReportsTo','mPhone'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
-  var role=document.getElementById('mRole');if(role)role.value='dc';
+  var phoneEl=document.getElementById('mPhone');if(phoneEl)phoneEl.placeholder='10-digit mobile';
+  var pin=document.getElementById('mPin');if(pin&&pin.type==='text')toggleMemberPin();
+  var role=document.getElementById('mRole');if(role)role.value=canAddRole('dc')?'dc':(['sa1','ad','srdc','viewer','ed'].find(canAddRole)||'dc');
   var mArea=document.getElementById('mArea');if(mArea)mArea.value=areaView()!=='all'?areaView():DEFAULT_AREA;
   var chapter=document.getElementById('mChapter');if(chapter)chapter.value='';
-  var chapters=document.getElementById('mChapters');if(chapters)Array.from(chapters.options).forEach(function(o){o.selected=false;});
+  setPickedChapters([]);
   toggleChaptersField();
 }
-function showMemberForm(){show('memberFormCard');document.getElementById('memberFormTitle').textContent='Add Member';clearMemberForm();}
+function setMemberFormTitle(title,sub){
+  var t=document.getElementById('memberFormTitle');if(t)t.textContent=title;
+  var s=document.getElementById('memberFormSub');if(s)s.textContent=sub;
+}
+function showMemberForm(){clearMemberForm();setMemberFormTitle('Add person','A new login for the dashboard');openSetModal('memberFormCard','mRole');}
+// "+ Add ..." on a chapter card: the form opens with the role and chapter chosen.
+function addMemberFor(role,chapter){
+  clearMemberForm();
+  var r=document.getElementById('mRole');if(r)r.value=role;
+  toggleChaptersField();
+  if(role==='dc')setPickedChapters([chapter]);else{var c=document.getElementById('mChapter');if(c)c.value=chapter;}
+  syncSaName();
+  var extra=isSaRole(role)&&saPlan(chapter).role==='sa2';
+  setMemberFormTitle(extra?'Add another SA login':isSaRole(role)?'Add SA login':'Add Chapter Director',chapter);
+  openSetModal('memberFormCard',isSaRole(role)&&!extra?'mPin':'mName');
+}
 function editMember(id){
   const m=S.members.find(x=>x.id===id);if(!m)return;
-  show('memberFormCard');document.getElementById('memberFormTitle').textContent='Edit Member';
+  clearMemberForm();
+  setMemberFormTitle('Edit '+m.name,(m.role==='sa2'?'Additional SA login':rl(m.role))+(memberChapterList(m).length?' - '+memberChapterList(m).join(', '):''));
   document.getElementById('editMemberId').value=id;document.getElementById('mName').value=m.name;document.getElementById('mReportsTo').value=m.reportsTo||'';
-  document.getElementById('mRole').value=m.role;document.getElementById('mPin').value='';
+  // "cd" is the older name of the Chapter Director role.
+  document.getElementById('mRole').value=m.role==='cd'?'dc':isSaRole(m.role)?'sa1':m.role;
   var mArea=document.getElementById('mArea');if(mArea)mArea.value=areaOf(m);
   // Phone lives only in the admin contacts map (never the shared snapshot).
-  var mp=document.getElementById('mPhone');if(mp)mp.value=(S.memberPhones&&S.memberPhones[id])||'';
+  var mp=document.getElementById('mPhone');if(mp){mp.value=(S.memberPhones&&S.memberPhones[id])||'';if(!isAreaDirector())mp.placeholder='Saved number kept - type to change';}
   toggleChaptersField();
-  if(m.role==='dc'||m.role==='srdc'){const sel=document.getElementById('mChapters');if(sel){Array.from(sel.options).forEach(o=>o.selected=(m.chapters||[m.chapter]).includes(o.value));}}
+  if(isChapterDirectorRole(m.role)||m.role==='srdc')setPickedChapters(memberChapterList(m));
   else{const sel=document.getElementById('mChapter');if(sel)sel.value=m.chapter||'';}
   syncSaName();
+  openSetModal('memberFormCard','mName');
 }
 function memberSeniorDirectorSummary(memberData){
   var role=memberData.role;
@@ -6651,15 +6993,22 @@ async function saveMember(){
   let name=document.getElementById('mName').value.trim();
   const pin=document.getElementById('mPin').value.trim();
   const role=document.getElementById('mRole').value;
-  // Support Ambassador logins are always "<Chapter> SA" (the server enforces this too).
-  if(isSaRole(role)){const _saCh=document.getElementById('mChapter')?.value||'';if(_saCh)name=_saCh+' SA';}
+  // SA logins: the first is "<Chapter> SA"; an additional one (BNI Office only) is named as
+  // typed, or - blank - "<Chapter> SA<n>" by the server. The server decides the same way.
+  let saRole='';
+  if(isSaRole(role)){
+    const _saCh=document.getElementById('mChapter')?.value||'';if(!_saCh){toast('Choose the chapter');return;}
+    const plan=saPlan(_saCh);saRole=plan.role;
+    if(saRole==='sa1')name=plan.auto;
+    else if(!isBniOffice()){toast(_saCh+' already has its SA login - only the BNI Office account can add or change another one',6000);return;}
+  }
   const reportsTo=document.getElementById('mReportsTo')?.value.trim()||'';
-  if(!name){toast('Name required');return;}if((!id&&!pin)||(pin&&pin.length<6)){toast('PIN must be 6 digits');return;}
+  if(!name&&!saRole){toast('Name required');return;}if((!id&&!pin)||(pin&&pin.length<6)){toast('PIN must be 6 digits');return;}
   // Only the BNI Office master account may set/reset an Executive Director PIN (server-enforced too).
   if(role==='ed'&&pin&&!isBniOffice()){toast('Only the BNI Office account can set or reset the Executive Director PIN',6000);return;}
   let chapters=[],chapter='';
   if(role==='viewer'||role==='ad'||role==='ed'){chapters=[];chapter='';}
-  else if(role==='dc'||role==='srdc'){const sel=document.getElementById('mChapters');chapters=sel?Array.from(sel.selectedOptions).map(o=>o.value):[];chapter=chapters[0]||'';}
+  else if(role==='dc'||role==='srdc'){chapters=pickedChapters();chapter=chapters[0]||'';if(role==='dc'&&!chapters.length){toast('Choose at least one chapter');return;}}
   else{chapter=document.getElementById('mChapter')?.value||'';chapters=[chapter];}
   const existing=id?S.members.find(function(x){return x.id===id;}):null;
   const chapterReportsTo={};
@@ -6670,7 +7019,9 @@ async function saveMember(){
   const reportTargets=[...new Set(Object.values(chapterReportsTo).filter(Boolean))];
   const finalReportsTo=reportsTo||reportTargets.join('; ');
   const phone=(document.getElementById('mPhone')?.value||'').trim();
-  const data={name,role,chapter,chapters,reportsTo:finalReportsTo,phone};
+  const data={name,role:saRole||role,chapter,chapters,reportsTo:finalReportsTo};
+  // Only admins are shown the saved number; a blank box from anyone else keeps it.
+  if(isAreaDirector()||phone)data.phone=phone;
   // An Area Director account runs one region (only the ED / BNI Office set it).
   if(role==='ad'&&document.getElementById('mArea'))data.area=document.getElementById('mArea').value;
   if(Object.keys(chapterReportsTo).length)data.chapterReportsTo=chapterReportsTo;
@@ -6678,21 +7029,26 @@ async function saveMember(){
   // The PIN is sent once, over the wire, for the server to bcrypt. It is never
   // written to Firestore in the clear and never stored in browser state.
   if(pin)data.pin=pin;
+  const btn=document.getElementById('mSaveBtn');if(btn){btn.disabled=true;btn.textContent='Saving...';}
   try{
-    await apiFetch('/members',{method:'POST',body:Object.assign({id:id||undefined},data)});
+    const res=await apiFetch('/members',{method:'POST',body:Object.assign({id:id||undefined},data)});
+    // The server names SA logins; show the name it saved.
+    if(res&&res.member&&res.member.name){data.name=res.member.name;data.role=res.member.role||data.role;}
   }catch(e){toast('Could not save member: '+e.message,5000);return;}
+  finally{if(btn){btn.disabled=false;btn.textContent='Save';}}
   await refreshSnapshot();
   clearMemberForm();
-  hide('memberFormCard');
+  closeSetModal('memberFormCard');
   if(pin)showMemberPasswordConfirmation(data,pin,!id);
   else toast('Saved');
 }
-function cancelMemberForm(){clearMemberForm();hide('memberFormCard');}
-async function delMember(id){if(!confirm('Remove member?'))return;const m=S.members.find(x=>x.id===id);
+function cancelMemberForm(){clearMemberForm();closeSetModal('memberFormCard');}
+async function delMember(id){const m=S.members.find(x=>x.id===id);
+  if(!confirm('Remove '+(m?m.name+' ('+rl(m.role)+')':'this login')+'?\nThey will no longer be able to sign in.'))return;
   try{await db.collection('members').doc(id).delete();}catch(e){toast('Member NOT removed: '+e.message,6000);return;}
   logActivity('member_deleted',{memberName:m?m.name:id});toast('Removed');}
-function showChapterForm(){show('chapterFormCard');document.getElementById('chapterFormTitle').textContent='Add Chapter';document.getElementById('editChapterId').value='';var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaView()!=='all'?areaView():DEFAULT_AREA;['fName','fTarget','fOpening'].forEach(id=>{var el=document.getElementById(id);if(el)el.value='';});var hint=document.getElementById('fOpeningHint');if(hint)hint.textContent='';}
-function editChapter(id){const c=S.chapters.find(x=>x.id===id);if(!c)return;show('chapterFormCard');document.getElementById('chapterFormTitle').textContent='Edit Chapter';document.getElementById('editChapterId').value=id;var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaOf(c);document.getElementById('fName').value=c.name;document.getElementById('fDay').value=c.day;document.getElementById('fTenure').value=c.tenure||'apr';document.getElementById('fTarget').value=c.target||'';var op=document.getElementById('fOpening');if(op)op.value=(c.openingMembers!=null?c.openingMembers:'');prefillChapterOpening(true);}
+function showChapterForm(){document.getElementById('chapterFormTitle').textContent='Add Chapter';document.getElementById('editChapterId').value='';var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaView()!=='all'?areaView():DEFAULT_AREA;['fName','fTarget','fOpening'].forEach(id=>{var el=document.getElementById(id);if(el)el.value='';});var hint=document.getElementById('fOpeningHint');if(hint)hint.textContent='';openSetModal('chapterFormCard','fName');}
+function editChapter(id){const c=S.chapters.find(x=>x.id===id);if(!c)return;document.getElementById('chapterFormTitle').textContent='Edit '+c.name;document.getElementById('editChapterId').value=id;var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaOf(c);document.getElementById('fName').value=c.name;document.getElementById('fDay').value=c.day;document.getElementById('fTenure').value=c.tenure||'apr';document.getElementById('fTarget').value=c.target||'';var op=document.getElementById('fOpening');if(op)op.value=(c.openingMembers!=null?c.openingMembers:'');prefillChapterOpening(true);openSetModal('chapterFormCard','fName');}
 // The opening member count for a newly registered chapter is read from the latest TLR
 // (its Chapter Size). It anchors the chapter's weekly member cascade, so the chapter is
 // never stuck at 0 before its first weekly entry is filled.
@@ -6725,8 +7081,8 @@ async function saveChapter(){const id=document.getElementById('editChapterId').v
   try{await apiFetch('/chapters',{method:'POST',body:id?Object.assign({id:id},data):data});await refreshSnapshot();}
   catch(e){toast('Chapter NOT saved: '+e.message,6000);return;}
   finally{if(btn&&btn.tagName==='BUTTON')btn.disabled=false;}
-  logActivity('chapter_saved',{chapterName:name});hide('chapterFormCard');toast('Saved'+(data.openingMembers?(' - opening members '+data.openingMembers+' (from TLR)'):''));}
-function cancelChapterForm(){hide('chapterFormCard');}
+  logActivity('chapter_saved',{chapterName:name});closeSetModal('chapterFormCard');toast('Saved'+(data.openingMembers?(' - opening members '+data.openingMembers+' (from TLR)'):''));}
+function cancelChapterForm(){closeSetModal('chapterFormCard');}
 
 async function changeSrPin(){
   if(!isExecutiveDirector()){toast('Only the Executive Director can reset the BNI Office PIN',6000);return;}

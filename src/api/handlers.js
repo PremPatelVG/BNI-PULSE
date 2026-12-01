@@ -244,6 +244,45 @@ async function assertCanSaveConfig(user, body) {
 //    manages those. `areas` holds the region of each Area Director account involved
 //    (before and after the save).
 //  - Senior Director: only Chapter Director and SA accounts, in chapters they oversee.
+// A chapter's further SA logins (role sa2 - its 2nd, 3rd, ... SA login) are created,
+// changed (PIN and name included) and removed by the BNI Office account only - not by the
+// Executive Director, an Area Director or a Senior Director, and no account can be
+// turned into or out of one by anyone else.
+function assertCanManageSecondSa(user, roles) {
+  if (roles.includes("sa2") && user?.id !== SR_LOGIN_ID) {
+    throw forbidden("Only the BNI Office account can create or change a chapter's additional SA login");
+  }
+}
+
+// What an SA login being saved is. A chapter's first SA login (role sa1) is always
+// "<Chapter> SA". When the chapter already has one, the new login is an additional SA
+// login (role sa2): named as typed, or - left blank - "<Chapter> SA<n>", n being which SA
+// login of the chapter it is (its 2nd -> SA2, 3rd -> SA3; a number whose name is already
+// taken is skipped). An existing SA login keeps its kind while it stays in its
+// chapter; the role the browser sends does not decide it.
+const saNameKey = name => String(name || "").toLowerCase().replace(/\s+/g, "");
+async function resolveSaLogin(id, member, prev) {
+  const chapter = member.chapter || (Array.isArray(member.chapters) ? member.chapters[0] : "");
+  if (!chapter) throw badRequest("An SA login needs its chapter");
+  const db = getDb().collection("members");
+  const saLogins = [...(await db.where("role", "==", "sa1").get()).docs, ...(await db.where("role", "==", "sa2").get()).docs]
+    .filter(d => d.id !== id);
+  const first = saLogins.find(d => d.data().role === "sa1" && memberChapters(d.data()).includes(chapter));
+  const keepsKind = prev && (prev.role === "sa1" || prev.role === "sa2") && memberChapters(prev).includes(chapter);
+  const role = keepsKind ? prev.role : first ? "sa2" : "sa1";
+  if (role === "sa1") return { role, chapter, name: `${chapter} SA` };
+  const taken = new Set(saLogins.map(d => saNameKey(d.data().name)));
+  let name = String(member.name || "").trim();
+  if (!name) {
+    let n = Math.max(2, saLogins.filter(d => memberChapters(d.data()).includes(chapter)).length + 1);
+    while (taken.has(saNameKey(`${chapter} SA${n}`))) n++;
+    name = `${chapter} SA${n}`;
+  } else if (taken.has(saNameKey(name))) {
+    throw httpError(409, `Another SA login is already called "${name}"`);
+  }
+  return { role, chapter, name, firstName: first ? first.data().name : "" };
+}
+
 function assertCanManageMember(user, roles, chapters, areas = []) {
   const involved = roles.filter(Boolean);
   if (involved.includes("ed") && !(user?.role === "ed" || user?.id === SR_LOGIN_ID)) {
@@ -693,22 +732,28 @@ export async function routeApi({ method, segments, body, authorization, query, i
   if (first === "members" && method === "POST") {
     assertAdmin(user);
     const { id, pin, pinHash: _rejectedHash, ...member } = body || {};
-    if (!member.name) throw badRequest("Member name is required");
+    const isSaLogin = member.role === "sa1" || member.role === "sa2";
+    if (!member.name && !isSaLogin) throw badRequest("Member name is required");
     if (member.role === "cd") member.role = "dc";
     // Only an Area Director account belongs to a region of its own; everyone else's
     // region follows their chapters.
     if (member.role !== "ad") delete member.area;
     else if (member.area !== undefined && !isKnownArea(member.area)) throw badRequest("Unknown region");
-    // Support Ambassador logins are one shared account per chapter and are always named
-    // "<Chapter> SA" - the name is derived from the chapter, never typed in.
-    if (member.role === "sa1" || member.role === "sa2") {
-      const saChapter = member.chapter || (Array.isArray(member.chapters) ? member.chapters[0] : "");
-      if (saChapter) member.name = `${saChapter} SA`;
-    }
     // Who may write this account is decided by BOTH its current role and the role being
     // saved, so nobody can promote an account (their own included) past what they manage.
     const existing = id ? await getDb().collection("members").doc(id).get() : null;
     const prev = existing && existing.exists ? existing.data() : null;
+    // Support Ambassador logins are shared accounts of one chapter: the first is
+    // "<Chapter> SA", any further one an additional SA login (see resolveSaLogin).
+    if (isSaLogin) {
+      const sa = await resolveSaLogin(id, member, prev);
+      member.role = sa.role;
+      member.name = sa.name;
+      if (sa.role === "sa2" && !(prev && prev.role === "sa2") && user?.id !== SR_LOGIN_ID) {
+        throw forbidden(`${sa.chapter} already has its SA login (${sa.firstName || sa.chapter + " SA"}) - only the BNI Office account can add another`);
+      }
+    }
+    assertCanManageSecondSa(user, [prev && prev.role, member.role]);
     assertCanManageMember(user,
       [prev && prev.role, member.role],
       [...memberChapters(prev), ...memberChapters(member)],
@@ -745,6 +790,7 @@ export async function routeApi({ method, segments, body, authorization, query, i
     assertAdmin(user);
     const existing = await getDb().collection("members").doc(second).get();
     if (!existing.exists) throw notFound("Member not found");
+    assertCanManageSecondSa(user, [existing.data().role]);
     assertCanManageMember(user, [existing.data().role], memberChapters(existing.data()),
       existing.data().role === "ad" ? [areaOf(existing.data())] : []);
     await getDb().collection("members").doc(second).delete();
