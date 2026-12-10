@@ -22,12 +22,25 @@ export const AREAS = [
 export const DEFAULT_AREA = "ahmedabad";
 const AREA_IDS = new Set(AREAS.map(a => a.id));
 
+// Regions added in Settings > Region (meta/config.regions: [{ id, label }]) join the built-in
+// ones as the config is read on each request. A region is never removed.
+export function syncRegions(cfg) {
+  for (const r of Array.isArray(cfg?.regions) ? cfg.regions : []) {
+    if (r && typeof r.id === "string" && /^[a-z0-9-]{2,40}$/.test(r.id) && !AREA_IDS.has(r.id)) {
+      AREAS.push({ id: r.id, label: String(r.label || r.id).slice(0, 40) });
+      AREA_IDS.add(r.id);
+    }
+  }
+}
+
 export function isKnownArea(id) {
   return AREA_IDS.has(id);
 }
 
+// A record without a region is Ahmedabad's. A region this server copy does not know yet
+// (added in Settings a moment ago) stays its own region - never counted as Ahmedabad's.
 export function areaOf(record) {
-  return (record && AREA_IDS.has(record.area)) ? record.area : DEFAULT_AREA;
+  return record && record.area ? String(record.area) : DEFAULT_AREA;
 }
 
 // The Executive Director and the BNI Office account run every region. An Area Director

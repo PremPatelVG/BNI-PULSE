@@ -74,11 +74,11 @@ test("assert helpers throw errors carrying an HTTP status", () => {
   assert.equal(scope.forbidden().message, "Insufficient permissions");
 });
 
-test("regions: a missing or unknown area means Ahmedabad; the ED and BNI Office are region-wide", () => {
+test("regions: a missing area means Ahmedabad, an unknown one stays its own; the ED and BNI Office are region-wide", () => {
   assert.equal(scope.areaOf({}), "ahmedabad");
   assert.equal(scope.areaOf(null), "ahmedabad");
   assert.equal(scope.areaOf({ area: "north-gujarat" }), "north-gujarat");
-  assert.equal(scope.areaOf({ area: "somewhere" }), "ahmedabad");
+  assert.equal(scope.areaOf({ area: "somewhere" }), "somewhere", "a region added in Settings that this copy does not know yet is never counted as Ahmedabad");
   assert.equal(scope.isKnownArea("north-gujarat"), true);
   assert.equal(scope.isKnownArea("Ahmedabad"), false, "ids, not labels");
   assert.equal(scope.isRegionWide(ed), true);

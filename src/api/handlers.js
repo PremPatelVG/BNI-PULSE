@@ -51,6 +51,7 @@ import {
   isKnownArea,
   isRegionWide,
   isSeniorDirector,
+  syncRegions,
   isViewer,
   notFound,
   scopedChapterNames,
@@ -759,6 +760,7 @@ async function refreshSessionUser(user) {
 export async function routeApi({ method, segments, body, authorization, query, ip }) {
   assertRuntimeSecrets();
   const [first, second, third] = segments;
+  syncRegions(await currentConfig());
 
   if (first === "auth" && second === "login" && method === "POST") return login(body, ip);
   if (first === "auth" && second === "login-directory" && method === "GET") return loginDirectory();
@@ -778,6 +780,25 @@ export async function routeApi({ method, segments, body, authorization, query, i
   if (first === "auth" && second === "change-pin" && method === "POST") return changeOwnPin(user, body);
   // A new account, or one whose PIN was reset, can do nothing else until it chooses a PIN.
   if (user.mustChangePin) throw httpError(403, "Choose your own PIN first");
+
+  // Settings > Region > Add region (the ED / BNI Office). It starts empty: open it, then add
+  // or import its chapters and accounts.
+  if (first === "regions" && method === "POST") {
+    if (!isRegionWide(user)) throw forbidden("Only the Executive Director or the BNI Office account can add a region");
+    const name = String(body?.name ?? "").replace(/\s+/g, " ").trim();
+    if (name.length < 2 || name.length > 40) throw badRequest("The region name needs 2 to 40 characters");
+    const raw = await getRawMetaDoc("config");
+    const nameKey = s => String(s || "").toLowerCase().replace(/^bni\s+/, "").replace(/\s+/g, " ").trim();
+    if (AREAS.some(a => nameKey(a.label) === nameKey(name) || nameKey(regionLabel(raw, a.id)) === nameKey(name))) throw httpError(409, "A region with that name already exists");
+    const base = nameKey(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34) || "region";
+    let id = base, n = 2;
+    while (isKnownArea(id) || id.length < 2) id = `${base}-${n++}`;
+    const regions = [...(Array.isArray(raw.regions) ? raw.regions : []), { id, label: name }];
+    await setMetaDoc("config", { regions }, true);
+    syncRegions({ regions });
+    await writeActivity(user, "region_added", { region: name }, { area: id });
+    return ok({ region: { id, label: name } }, 201);
+  }
 
   // Settings > Import hierarchy: a preview, or (apply: true) the import itself.
   if (first === "hierarchy-import" && method === "POST") return ok(await hierarchyImport(user, body));

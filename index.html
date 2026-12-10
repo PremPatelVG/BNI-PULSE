@@ -5,7 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Sicilian Growth Tracker">
+<meta name="apple-mobile-web-app-title" content="Growth Tracker">
+<meta name="theme-color" content="#1D1E24">
+<link rel="manifest" href="/vendor/app.webmanifest">
+<link rel="apple-touch-icon" href="/vendor/icon-192.png">
+<link rel="icon" type="image/png" href="/vendor/icon-192.png">
 <title>Sicilian Growth Tracker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -414,6 +418,7 @@ input:focus,select:focus,textarea:focus,.ms-btn:focus{border-color:var(--red);bo
 .st-cdrow select,.st-cdrow input{flex:1;}
 .st-cdl{min-width:110px;font-weight:700;font-size:13px;}
 .st-rgrid{gap:16px 18px;}
+.st-sec .btn-sm{text-transform:none;letter-spacing:0;}
 .st-off{opacity:.55;}
 .st-notset{color:var(--red);font-weight:700;}
 .hi-pick{position:relative;overflow:hidden;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px;color:var(--text);}
@@ -3043,7 +3048,7 @@ function subAll(){
   // miyagiMembers and activityLog are intentionally NOT subscribed here - they are
   // fetched on demand by the tabs that need them (see reloadOnDemand).
   const u11=db.collection('meta').doc('lengthOfMembership').onSnapshot(d=>{if(d.exists)S.lomData=d.data().rows||[];});
-  const u13=db.collection('meta').doc('config').onSnapshot(d=>{S.srCallDay=(d.exists&&d.data().srCallDay)||'Friday';S.srCallDays=(d.exists&&d.data().srCallDays)||{};S.regionSettings=(d.exists&&d.data().regionSettings)||{};renderAreaSwitch();if(S.tab==='reports')renderReportContent();if(S.tab==='settings')renderSettings();if(S.tab==='planning')renderPlanningTab();});
+  const u13=db.collection('meta').doc('config').onSnapshot(d=>{S.srCallDay=(d.exists&&d.data().srCallDay)||'Friday';S.srCallDays=(d.exists&&d.data().srCallDays)||{};S.regionSettings=(d.exists&&d.data().regionSettings)||{};syncRegions(d.exists&&d.data().regions);renderAreaSwitch();if(S.tab==='reports')renderReportContent();if(S.tab==='settings')renderSettings();if(S.tab==='planning')renderPlanningTab();});
   // 12-Month Growth summary (imported from the June-2025 + Commission sheets): powers
   // the Cumulative Net Add card on the Overview.
   const u14=db.collection('meta').doc('growthSummary').onSnapshot(d=>{S.growthData=d.exists?d.data():null;if(S.tab==='overview')renderOverview();});
@@ -3182,12 +3187,16 @@ const AREAS=[
 const DEFAULT_AREA='ahmedabad';
 const AREA_VIEW_KEY='areaView';
 function isAreaId(v){return AREAS.some(function(a){return a.id===v;});}
-function areaOf(rec){return rec&&isAreaId(rec.area)?rec.area:DEFAULT_AREA;}
+// A record without a region is Ahmedabad's; one of a region this page does not know yet
+// stays its own (the server does the same).
+function areaOf(rec){return rec&&rec.area?String(rec.area):DEFAULT_AREA;}
+// Regions added in Settings > Region (meta/config.regions) join the built-in ones.
+function syncRegions(list){(Array.isArray(list)?list:[]).forEach(function(r){if(r&&r.id&&!isAreaId(r.id))AREAS.push({id:r.id,label:String(r.label||r.id),short:String(r.label||r.id),targets:null});});}
 // Settings > Region (meta/config.regionSettings[region]). A value nobody has saved keeps
 // the built-in default, so the dashboard reads exactly as before until one is set.
 function regionSettings(area){var all=S.regionSettings||{};return all[area]||{};}
 function areaInfo(id){
-  var a=AREAS.find(function(x){return x.id===id;})||AREAS[0],name=regionSettings(a.id).name;
+  var a=AREAS.find(function(x){return x.id===id;})||(id?{id:id,label:id,short:id,targets:null}:AREAS[0]),name=regionSettings(a.id).name;
   return name?Object.assign({},a,{label:name,short:name}):a;
 }
 // The Overview's region targets: the member goal and the support-year induction target,
@@ -7121,13 +7130,39 @@ function stRegionPanel(section){
   h+=f('Lock weekly data after (weeks)','rsLock','<input type="number" id="rsLock" min="0" max="52" step="1" value="'+esc(+s.editLockWeeks||0)+'">','Chapter Directors and SAs cannot change a week older than this. Senior Directors, Area Directors, the ED and the BNI Office can always correct it. 0 = no lock.');
   h+='</div><div class="btn-row"><button type="button" class="btn btn-primary" id="rsSave" onclick="saveRegionSettings(\''+area+'\')">Save</button></div></div>';
   if(seesAllAreas()){
-    h+='<div class="st-sec"><span>Regions</span></div><div class="st-card">'+AREAS.map(function(a){
+    h+='<div class="st-sec"><span>Regions</span>'+(canSetRegions()?'<button type="button" class="btn btn-secondary btn-sm" onclick="openAddRegion()">'+ST_ICO.plus+'Add region</button>':'')+'</div><div class="st-card">'+AREAS.map(function(a){
       var n=S.chapters.filter(function(c){return areaOf(c)===a.id;}).length,on=a.id===area;
       return '<div class="st-person"><div class="st-pmain"><div class="st-pname"><span class="st-nm">'+esc(areaInfo(a.id).label)+'</span></div><div class="st-pmeta">'+n+' chapter'+(n===1?'':'s')+'</div></div>'
         +(on?'<span class="st-lock">On screen</span>':'<button type="button" class="btn btn-secondary btn-sm" onclick="setAreaView(\''+a.id+'\')">Open</button>')+'</div>';
     }).join('')+'</div>';
   }
   return h+'</section>';
+}
+// Add a region (the ED / BNI Office). It starts empty: open it, then add or import its
+// chapters and accounts.
+function openAddRegion(){
+  var old=document.getElementById('addRegionModal');if(old)old.remove();
+  var w=document.createElement('div');w.id='addRegionModal';w.className='st-modal';w.setAttribute('onclick','if(event.target===this)this.remove()');
+  w.innerHTML='<div class="st-dialog" role="dialog" aria-modal="true" aria-labelledby="arTitle" style="max-width:420px;"><div class="st-dh"><div><div class="st-dt" id="arTitle">Add a region</div><div class="st-ds">It starts empty: open it, then import its hierarchy or add its chapters and accounts.</div></div><button type="button" class="st-ib" onclick="document.getElementById(\'addRegionModal\').remove()" aria-label="Close">'+ST_ICO.close+'</button></div>'
+    +'<div class="st-db"><div class="fg"><label for="arName">Region name</label><input type="text" id="arName" maxlength="40" placeholder="For example BNI Surat" onkeydown="if(event.key===\'Enter\')addRegion()"></div></div>'
+    +'<div class="st-df"><button type="button" class="btn btn-secondary" onclick="document.getElementById(\'addRegionModal\').remove()">Cancel</button><button type="button" class="btn btn-primary" id="arSave" onclick="addRegion()">Add region</button></div></div>';
+  document.body.appendChild(w);
+  setTimeout(function(){document.getElementById('arName')?.focus();},30);
+}
+async function addRegion(){
+  var name=String(document.getElementById('arName')?.value||'').replace(/\s+/g,' ').trim();
+  if(name.length<2||name.length>40){toast('The region name needs 2 to 40 characters');return;}
+  var btn=document.getElementById('arSave');if(btn)btn.disabled=true;
+  var r;
+  try{r=await apiFetch('/regions',{method:'POST',body:{name:name}});}
+  catch(e){if(btn)btn.disabled=false;toast('Region NOT added: '+e.message,6000);return;}
+  document.getElementById('addRegionModal')?.remove();
+  syncRegions([r.region]);
+  await refreshSnapshot();
+  setAreaView(r.region.id);
+  S.setSection='region';
+  if(S.tab==='settings')renderSettings();
+  toast(name+' added. Add its chapters (Settings > Chapters or Import) and its Area Director.',8000);
 }
 async function saveRegionSettings(area){
   var val=function(id){var el=document.getElementById(id);return el?String(el.value==null?'':el.value).trim():'';};
@@ -10187,7 +10222,7 @@ const ACTIVITY_LOG_LABELS={
   weekly_entry_saved:'Weekly Entry Saved',weekly_entry_deleted:'Weekly Entry Deleted',quick_update:'Quick Update (Call Mode)',
   fee_compliance_toggled:'Fee Compliance Toggled',tlr_report_uploaded:'TLR Report Uploaded',dues_report_uploaded:'Dues Report Uploaded',
   length_of_membership_uploaded:'Length of Membership Uploaded',member_saved:'Member Saved',member_deleted:'Member Deleted',
-  chapter_saved:'Chapter Saved',hierarchy_imported:'Hierarchy Imported',region_settings_saved:'Region Settings Saved',pin_reset:'PIN Reset',pin_changed:'Own PIN Changed',sr_pin_changed:'BNI Office PIN Reset',sr_call_day_changed:'Team Call Day Changed',branding_updated:'Branding Updated',
+  chapter_saved:'Chapter Saved',hierarchy_imported:'Hierarchy Imported',region_added:'Region Added',region_settings_saved:'Region Settings Saved',pin_reset:'PIN Reset',pin_changed:'Own PIN Changed',sr_pin_changed:'BNI Office PIN Reset',sr_call_day_changed:'Team Call Day Changed',branding_updated:'Branding Updated',
   monthly_target_saved:'Monthly Target Saved',pipeline_stage_changed:'Pipeline Stage Changed',pipeline_contact_deleted:'Pipeline Contact Removed',
   miyagi_checkpoint_toggled:'Miyagi Checkpoint Toggled',miyagi_checkin_submitted:'Miyagi Check-in Submitted',
   miyagi_members_added:'Miyagi Members Added (Length of Membership)',
