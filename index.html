@@ -416,6 +416,16 @@ input:focus,select:focus,textarea:focus,.ms-btn:focus{border-color:var(--red);bo
 .st-rgrid{gap:16px 18px;}
 .st-off{opacity:.55;}
 .st-notset{color:var(--red);font-weight:700;}
+.hi-pick{position:relative;overflow:hidden;cursor:pointer;text-transform:none;letter-spacing:0;font-size:14px;color:var(--text);}
+.hi-pick input{position:absolute;inset:0;opacity:0;cursor:pointer;}
+.hi-sum{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;}
+.hi-sum span{background:#F3F4F7;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:700;}
+.hi-table{border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+.hi-row{display:grid;grid-template-columns:1.3fr .9fr 1.1fr 1.1fr .8fr 90px;gap:8px;padding:8px 12px;border-top:1px solid #EEF0F3;font-size:13px;align-items:center;}
+.hi-head{border-top:0;background:#FAFBFC;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;}
+.hi-st{font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;}
+.hi-new{background:#dcfce7;color:#166534;}.hi-update{background:#dbeafe;color:#1e40af;}.hi-same{background:#F3F4F7;color:#6B7280;}
+@media(max-width:700px){.hi-row{grid-template-columns:1fr 1fr;}.hi-head{display:none;}}
 .st-inline{align-items:center;font-size:12px;font-weight:600;color:var(--muted);flex:none;}
 .st-inline input{margin-top:0;}
 .st-off .st-act{opacity:1;}
@@ -6769,7 +6779,7 @@ var ST_ICO={
 };
 // Region settings are for Area Directors (their own region), the ED and the BNI Office.
 function stSections(){
-  return(isAreaDirector()?[{id:'region',label:'Region'}]:[]).concat([{id:'people',label:'People & logins'},{id:'chapters',label:'Chapters'},{id:'general',label:'General'}]);
+  return(isAreaDirector()?[{id:'region',label:'Region'}]:[]).concat([{id:'people',label:'People & logins'},{id:'chapters',label:'Chapters'},{id:'general',label:'General'}],isAreaDirector()?[{id:'import',label:'Import'}]:[]);
 }
 var ST_RANK={ed:0,ad:1,srdc:2,viewer:3,dc:4,cd:4,sa1:5,sa2:6};
 function stOff(m){return m&&m.active===false;}
@@ -6968,6 +6978,8 @@ function renderSettings(){
   }
   h+='</div></section>';
 
+  if(isAreaDirector())h+=stImportPanel(section);
+
   var page=document.getElementById('setPage');
   if(S.setModal&&page&&page.parentNode===el){page.innerHTML=h;}
   else{
@@ -6976,6 +6988,115 @@ function renderSettings(){
     popSelects();
   }
   applySettingsFilter();
+}
+// Settings > Import hierarchy: chapters and who leads them, from an Excel sheet. The file
+// is read here; the server previews what would change and saves nothing until Import.
+var HI_COLUMNS=[
+  ['region',/^region$/],['team',/^team$/],['chapter',/^(chapter|chapter name|chapters)$/],
+  ['srdc',/^(srdc|sr dc|senior dc|senior director|senior directors|led by)$/],['dc',/^(dc|cd|chapter director|support director|director)$/],
+  ['day',/^(day|meeting day|meets)$/],['target',/^(target|member target)$/],['openingMembers',/^(opening|opening members)$/],
+  ['launchDate',/^(launch|launch date|launched)$/],['srdcPhone',/^(srdc|senior director|senior dc) (phone|mobile|contact)$/],['dcPhone',/^(dc|chapter director|support director) (phone|mobile|contact)$/]
+];
+function hiKey(s){return String(s||'').toLowerCase().replace(/^bni\s+/,'').replace(/[.]/g,'').replace(/\s+/g,' ').trim();}
+function hiCellText(v){
+  if(v==null)return'';
+  if(v instanceof Date)return toLocalISODate(v);
+  if(typeof v==='object'){if(v.richText)return v.richText.map(function(t){return t.text;}).join('');if(v.text!=null)return String(v.text);if(v.result!=null)return hiCellText(v.result);return'';}
+  return String(v).trim();
+}
+// A table (rows of cell texts) -> chapter rows, by its header row. Rows are split by region:
+// a Region column decides it; without one they go to the region open.
+function hierarchyRowsFromTable(table,defaultArea){
+  var hi=table.findIndex(function(r){return r.some(function(c){return /^(chapter|chapter name)$/.test(hiKey(c));});});
+  if(hi<0)return{error:'No header row with a "Chapter" or "Chapter Name" column was found.'};
+  var cols={};table[hi].forEach(function(c,i){var k=hiKey(c).replace(/[^a-z ]/g,'').trim();HI_COLUMNS.forEach(function(d){if(cols[d[0]]==null&&d[1].test(k))cols[d[0]]=i;});});
+  var byArea={},leftOut={},mine=isRegionWide()?null:stRegionArea();
+  table.slice(hi+1).forEach(function(r){
+    var get=function(k){return cols[k]==null?'':String(r[cols[k]]==null?'':r[cols[k]]).trim();};
+    var chapter=get('chapter');if(!chapter)return;
+    var area=defaultArea;
+    if(cols.region!=null&&get('region')){
+      var rk=hiKey(get('region')),a=AREAS.find(function(x){return hiKey(x.label)===rk||hiKey(areaInfo(x.id).label)===rk;});
+      if(!a){leftOut[get('region')]=(leftOut[get('region')]||0)+1;return;}
+      area=a.id;
+    }
+    if(mine&&area!==mine){var n=areaInfo(area).label;leftOut[n]=(leftOut[n]||0)+1;return;}
+    var row={};HI_COLUMNS.forEach(function(d){if(d[0]!=='region')row[d[0]]=get(d[0]);});
+    (byArea[area]=byArea[area]||[]).push(row);
+  });
+  return{byArea:byArea,leftOut:leftOut,columns:Object.keys(cols)};
+}
+function isRegionWide(){return isExecutiveDirector()||isBniOffice();}
+async function readHierarchyFile(file){
+  if(!file)return;
+  var box=document.getElementById('hiPreview');if(box)box.innerHTML='<div class="tm">Reading '+esc(file.name)+'...</div>';
+  try{
+    var wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
+    var table=[];var ws=wb.worksheets.find(function(w){var found=false;w.eachRow(function(r){if(r.values.some(function(v){return /^(chapter|chapter name)$/.test(hiKey(hiCellText(v)));}))found=true;});return found;})||wb.worksheets[0];
+    if(ws)ws.eachRow({includeEmpty:false},function(r){var vals=[];for(var i=1;i<=r.cellCount;i++)vals.push(hiCellText(r.getCell(i).value));table.push(vals);});
+    await hierarchyPreview(table,file.name);
+  }catch(e){if(box)box.innerHTML='<div class="err-msg" style="text-align:left;">Could not read the file: '+esc(e.message)+'</div>';}
+}
+async function hierarchyPreview(table,fileName){
+  var box=document.getElementById('hiPreview');
+  var parsed=hierarchyRowsFromTable(table,stRegionArea());
+  if(parsed.error){if(box)box.innerHTML='<div class="err-msg" style="text-align:left;">'+esc(parsed.error)+'</div>';return;}
+  var areas=Object.keys(parsed.byArea);
+  if(!areas.length){if(box)box.innerHTML='<div class="err-msg" style="text-align:left;">No chapter rows for '+(isRegionWide()?'a region of the tracker':'your region')+' in this file.</div>';return;}
+  var previews=[];
+  try{for(var i=0;i<areas.length;i++){var r=await apiFetch('/hierarchy-import',{method:'POST',body:{area:areas[i],rows:parsed.byArea[areas[i]]}});previews.push(r.preview);}}
+  catch(e){if(box)box.innerHTML='<div class="err-msg" style="text-align:left;">'+esc(e.message)+'</div>';return;}
+  S.hiImport={byArea:parsed.byArea,previews:previews,leftOut:parsed.leftOut,fileName:fileName||''};
+  renderHierarchyPreview();
+}
+function renderHierarchyPreview(){
+  var box=document.getElementById('hiPreview'),st=S.hiImport;if(!box||!st)return;
+  var sum=function(f){return st.previews.reduce(function(s,p){return s+f(p);},0);};
+  var nNew=sum(function(p){return p.newChapters.length;}),nUpd=sum(function(p){return p.updatedChapters.length;}),nAcc=sum(function(p){return p.newAccounts.length;});
+  var notSet='<span class="st-notset">Not set</span>';
+  var h='<div class="st-card st-pad"><div class="st-ct">'+esc(st.fileName||'The file')+'</div><div class="hi-sum"><span>'+nNew+' new chapter'+(nNew===1?'':'s')+'</span><span>'+nUpd+' to update</span><span>'+nAcc+' new account'+(nAcc===1?'':'s')+'</span></div>';
+  var lo=Object.keys(st.leftOut);
+  if(lo.length)h+='<div class="st-note warn" style="margin-top:10px;">Left out - not '+(isRegionWide()?'a region of the tracker':'your region')+': '+lo.map(function(k){return esc(k)+' ('+st.leftOut[k]+' row'+(st.leftOut[k]===1?'':'s')+')';}).join(', ')+'.</div>';
+  st.previews.forEach(function(p){
+    h+='<div class="st-sec"><span>'+esc(areaInfo(p.area).label)+'</span><span class="st-n">'+p.rows.length+' chapter'+(p.rows.length===1?'':'s')+'</span></div>';
+    h+='<div class="hi-table"><div class="hi-row hi-head"><div>Chapter</div><div>Team</div><div>Led by</div><div>Chapter Director</div><div>Meets</div><div></div></div>';
+    h+=p.rows.map(function(r){return '<div class="hi-row"><div><strong>'+esc(r.chapter)+'</strong></div><div>'+esc(r.team||'-')+'</div><div>'+(r.srdc?esc(r.srdc):notSet)+'</div><div>'+(r.dc?esc(r.dc):notSet)+'</div><div>'+esc(r.day||'-')+'</div><div><span class="hi-st hi-'+r.status+'">'+(r.status==='new'?'New':r.status==='update'?'Update':'No change')+'</span></div></div>';}).join('');
+    h+='</div>';
+    if(p.newAccounts.length)h+='<div class="tm" style="margin-top:8px;">New accounts: '+p.newAccounts.map(function(a){return esc(a.name)+' ('+rl(a.role)+')';}).join(', ')+'</div>';
+  });
+  if(nAcc)h+='<div class="fg" style="margin-top:14px;max-width:320px;"><label for="hiPin">Starting PIN for new accounts</label><input type="password" id="hiPin" maxlength="8" inputmode="numeric" autocomplete="new-password" placeholder="6 to 8 digits"><div class="tm st-fh">One PIN for all of them. Each person must change it at first sign-in, so share it privately and soon.</div></div>';
+  h+='<div class="btn-row"><button type="button" class="btn btn-primary" id="hiGo" onclick="runHierarchyImport()"'+(nNew+nUpd+nAcc?'':' disabled')+'>Import</button><button type="button" class="btn btn-secondary" onclick="S.hiImport=null;document.getElementById(\'hiPreview\').innerHTML=\'\';">Clear</button></div></div>';
+  box.innerHTML=h;
+}
+async function runHierarchyImport(){
+  var st=S.hiImport;if(!st)return;
+  var nNew=0,nUpd=0,nAcc=0;st.previews.forEach(function(p){nNew+=p.newChapters.length;nUpd+=p.updatedChapters.length;nAcc+=p.newAccounts.length;});
+  var pin=String(document.getElementById('hiPin')?.value||'').trim();
+  if(nAcc){var pp=pinProblem(pin);if(pp){toast('Starting PIN: '+pp,6000);return;}}
+  if(!confirm('This creates '+nNew+' chapter'+(nNew===1?'':'s')+' and '+nAcc+' account'+(nAcc===1?'':'s')+', and updates '+nUpd+' chapter'+(nUpd===1?'':'s')+'.'))return;
+  var btn=document.getElementById('hiGo');if(btn)btn.disabled=true;
+  var done={chaptersCreated:0,chaptersUpdated:0,accountsCreated:0};
+  try{
+    for(var i=0;i<st.previews.length;i++){
+      var area=st.previews[i].area,r=await apiFetch('/hierarchy-import',{method:'POST',body:{area:area,rows:st.byArea[area],apply:true,startingPin:pin}});
+      Object.keys(done).forEach(function(k){done[k]+=(r.done&&r.done[k])||0;});
+    }
+  }catch(e){if(btn)btn.disabled=false;toast('Import stopped: '+e.message,7000);return;}
+  S.hiImport=null;
+  await refreshSnapshot();
+  toast('Imported: '+done.chaptersCreated+' new chapters, '+done.chaptersUpdated+' updated, '+done.accountsCreated+' new accounts'+(done.accountsCreated?'\nShare the starting PIN privately - each person chooses their own at first sign-in.':''),9000);
+}
+function stImportPanel(section){
+  var area=stRegionArea();
+  var h='<section id="stPanel-import" role="tabpanel" aria-labelledby="stTab-import"'+(section!=='import'?' class="hidden"':'')+'>';
+  h+='<div class="st-card st-pad"><div class="st-ct">Import hierarchy</div>';
+  h+='<div class="st-cd">Loads chapters and who leads them from an Excel sheet, instead of adding them one by one. It shows what it would change first and saves nothing until you press Import. Use it at the start of a BNI year, or whenever the support team sheet is updated.</div>';
+  h+='<div class="st-cd">Columns: <strong>Chapter Name</strong>, <strong>Meeting Day</strong>, <strong>SRDC</strong> (Senior Director), <strong>DC</strong> (Chapter Director), Team; optional Target, Opening Members, Launch Date, SRDC Phone, DC Phone, and Region. '
+    +(isRegionWide()?'With a Region column each row goes to its region; without one, rows go to '+esc(areaInfo(area).label)+' (the region open).':'Rows go to '+esc(areaInfo(area).label)+'; rows for another region are left out.')+'</div>';
+  h+='<label class="btn btn-secondary hi-pick">Choose Excel file<input type="file" id="hiFile" accept=".xlsx" onchange="readHierarchyFile(this.files[0]);this.value=\'\';"></label>';
+  h+='<div class="tm st-fh" style="margin-top:8px;">Chapters and people are matched by name within the region, ignoring case, spacing and dots. Existing chapters keep their history, targets and opening counts; only what the file names is updated. Someone not found gets a new login. It can safely be run again.</div>';
+  h+='</div><div id="hiPreview"></div></section>';
+  return h;
 }
 // Settings > Region: one region's name and the targets its Overview and Planning measure
 // against, plus the weekly edit lock. The ED and BNI Office edit the region on screen (the
@@ -10066,7 +10187,7 @@ const ACTIVITY_LOG_LABELS={
   weekly_entry_saved:'Weekly Entry Saved',weekly_entry_deleted:'Weekly Entry Deleted',quick_update:'Quick Update (Call Mode)',
   fee_compliance_toggled:'Fee Compliance Toggled',tlr_report_uploaded:'TLR Report Uploaded',dues_report_uploaded:'Dues Report Uploaded',
   length_of_membership_uploaded:'Length of Membership Uploaded',member_saved:'Member Saved',member_deleted:'Member Deleted',
-  chapter_saved:'Chapter Saved',region_settings_saved:'Region Settings Saved',pin_reset:'PIN Reset',pin_changed:'Own PIN Changed',sr_pin_changed:'BNI Office PIN Reset',sr_call_day_changed:'Team Call Day Changed',branding_updated:'Branding Updated',
+  chapter_saved:'Chapter Saved',hierarchy_imported:'Hierarchy Imported',region_settings_saved:'Region Settings Saved',pin_reset:'PIN Reset',pin_changed:'Own PIN Changed',sr_pin_changed:'BNI Office PIN Reset',sr_call_day_changed:'Team Call Day Changed',branding_updated:'Branding Updated',
   monthly_target_saved:'Monthly Target Saved',pipeline_stage_changed:'Pipeline Stage Changed',pipeline_contact_deleted:'Pipeline Contact Removed',
   miyagi_checkpoint_toggled:'Miyagi Checkpoint Toggled',miyagi_checkin_submitted:'Miyagi Check-in Submitted',
   miyagi_members_added:'Miyagi Members Added (Length of Membership)',
