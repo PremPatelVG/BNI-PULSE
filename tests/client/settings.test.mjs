@@ -32,7 +32,7 @@ test("three sections; the forms open as pop-ups; each chapter card lists its log
   assert.match(card(html, "Gamma"), /addMemberFor\('sa1',this\.dataset\.ch\)">.*Add SA login/);
   assert.doesNotMatch(card(html, "Alpha"), /Add Chapter Director|Add SA login/, "Alpha has its Director and SA");
   assert.match(card(html, "Alpha"), /addMemberFor\('sa1',this\.dataset\.ch\)">.*Add another SA login \(Alpha SA2\)/, "the BNI Office may add another SA login");
-  assert.match(html, /<div class="st-crow"><div class="st-cname"><div class="st-card-name">Alpha<\/div>.*?Tuesday.*?Apr - Sep.*?40.*?30/s, "Chapters section");
+  assert.match(html, /<div class="st-crow"><div class="st-cname"><div class="st-card-name">Alpha<\/div>.*?Tuesday.*?Sameer Senior.*?Dev Alpha.*?40.*?30/s, "Chapters section: day, Led by, Chapter Director, target, opening");
   assert.match(html, /onclick="editChapter\(this\.dataset\.id\)" data-id="Alpha"/);
   assert.match(html, /<select id="srCallDaySelect-ahmedabad"/, "General section");
   assert.deepEqual(roleOptions(html), ["ed", "ad", "srdc", "viewer", "dc", "sa1"], "one SA role");

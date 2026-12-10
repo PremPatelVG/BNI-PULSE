@@ -405,7 +405,7 @@ input:focus,select:focus,textarea:focus,.ms-btn:focus{border-color:var(--red);bo
 .st-slots{display:flex;flex-direction:column;gap:6px;padding:10px 14px 12px;border-top:1px solid #EEF0F3;}
 .st-add{display:flex;align-items:center;gap:7px;width:100%;border:1.5px dashed #CDD1D9;background:transparent;border-radius:9px;padding:8px 11px;font:inherit;font-size:12px;font-weight:700;color:#5B6170;cursor:pointer;text-align:left;}
 .st-add:hover{border-color:var(--red);color:var(--red-dark);background:var(--red-soft);}
-.st-crow{display:grid;grid-template-columns:minmax(150px,1.8fr) repeat(5,minmax(64px,1fr)) 34px;gap:10px;align-items:center;padding:11px 14px;border-top:1px solid #EEF0F3;font-size:13px;}
+.st-crow{display:grid;grid-template-columns:minmax(140px,1.5fr) minmax(76px,.8fr) minmax(110px,1.2fr) minmax(110px,1.2fr) minmax(56px,.6fr) minmax(60px,.6fr) 34px;gap:10px;align-items:center;padding:11px 14px;border-top:1px solid #EEF0F3;font-size:13px;}
 .st-crow.st-chd{border-top:0;background:#FAFBFC;font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.6px;text-transform:uppercase;padding:10px 14px;}
 .st-k{display:none;}
 .st-ct{font-size:15px;font-weight:800;margin-bottom:4px;}
@@ -415,6 +415,9 @@ input:focus,select:focus,textarea:focus,.ms-btn:focus{border-color:var(--red);bo
 .st-cdl{min-width:110px;font-weight:700;font-size:13px;}
 .st-rgrid{gap:16px 18px;}
 .st-off{opacity:.55;}
+.st-notset{color:var(--red);font-weight:700;}
+.st-inline{align-items:center;font-size:12px;font-weight:600;color:var(--muted);flex:none;}
+.st-inline input{margin-top:0;}
 .st-off .st-act{opacity:1;}
 .st-offtag{flex:none;font-size:10px;font-weight:700;color:#6B7280;background:#E5E7EB;border-radius:5px;padding:2px 6px;}
 .st-warnt{color:#92400E;font-weight:600;}
@@ -3004,7 +3007,9 @@ function buildNav(){
 }
 
 function subAll(){
-  const u1=db.collection('chapters').orderBy('order').onSnapshot(s=>{S.chapters=s.docs.map(d=>({id:d.id,...d.data()}));ensureUserChapterScope();popSelects();refresh();});
+  // A retired chapter (active:false) keeps its data but leaves every dashboard; Settings >
+  // Chapters lists it with "Show inactive".
+  const u1=db.collection('chapters').orderBy('order').onSnapshot(s=>{S.allChapters=s.docs.map(d=>({id:d.id,...d.data()}));S.chapters=S.allChapters.filter(c=>c.active!==false);ensureUserChapterScope();popSelects();refresh();});
   // Switched-off accounts (active:false) are listed in Settings only; everywhere else
   // works from the active ones.
   const u2=db.collection('members').onSnapshot(s=>{S.allMembers=s.docs.map(d=>({id:d.id,...d.data()}));S.members=S.allMembers.filter(m=>m.active!==false);ensureUserChapterScope();popSelects();if(S.tab==='settings')renderSettings();});
@@ -6783,6 +6788,40 @@ function setSettingsSection(id){
     var t=document.getElementById('stTab-'+s.id);if(t)t.setAttribute('aria-selected',s.id===id?'true':'false');
   });
 }
+// A chapter's leading Senior Director(s) and Chapter Director(s): the active accounts that
+// have the chapter (that is what lets them open it).
+function chapterLeaders(ch){return stMembers().filter(function(m){return m.active!==false&&m.role==='srdc'&&memberChapterList(m).indexOf(ch.name)>=0;});}
+function chapterDirectors(ch){return stMembers().filter(function(m){return m.active!==false&&isChapterDirectorRole(m.role)&&memberChapterList(m).indexOf(ch.name)>=0;});}
+// Settings > Chapters: the chapters on screen, plus retired ones with "Show inactive".
+function stChapterList(){
+  var act=visibleChapters();
+  if(!S.setShowInactive)return act;
+  var mine=isAreaDirector()?null:memberChapterList(S.user||{});
+  var off=(S.allChapters||[]).filter(function(c){return c.active===false&&(mine?mine.indexOf(c.name)>=0:inAreaView(c));});
+  return act.concat(off).sort(function(a,b){return(+a.order||0)-(+b.order||0);});
+}
+// The people a chapter's Led by / Chapter Director lists offer: active accounts of that role
+// in the chapter's region (or with no chapter yet).
+function chapterPeopleChoices(roleTest,area){
+  var areaOfName=function(n){var c=(S.allChapters||S.chapters).find(function(x){return x.name===n;});return c?areaOf(c):null;};
+  return stMembers().filter(function(m){
+    if(m.active===false||!roleTest(m.role))return false;
+    var chs=memberChapterList(m);return !chs.length||chs.some(function(n){return areaOfName(n)===area;});
+  }).sort(function(a,b){return String(a.name).localeCompare(String(b.name));});
+}
+function fillChapterPeople(ch){
+  var area=ch?areaOf(ch):(areaView()!=='all'?areaView():stRegionArea());
+  var set=function(id,choices,current,label){
+    var el=document.getElementById(id);if(!el)return;
+    var cur=current.length?current[0].id:'';
+    el.innerHTML='<option value="">Not set</option>'+choices.map(function(m){return'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>';}).join('');
+    el.value=cur;el.dataset.initial=cur;
+    var note=document.getElementById(id+'Note');if(note)note.textContent=current.length>1?'Now: '+current.map(function(m){return m.name;}).join(', ')+'. Choosing one removes the chapter from the others.':'';
+  };
+  set('fLeader',chapterPeopleChoices(function(r){return r==='srdc';},area),ch?chapterLeaders(ch):[],'Senior Director');
+  set('fDirector',chapterPeopleChoices(isChapterDirectorRole,area),ch?chapterDirectors(ch):[],'Chapter Director');
+  var L=document.getElementById('fLeader');if(L)L.disabled=!isAreaDirector();
+}
 // Every account, switched-off ones too (Settings lists them; everything else uses S.members).
 function stMembers(){return S.allMembers||S.members;}
 function memberChapterList(m){return((m.chapters&&m.chapters.length)?m.chapters:[m.chapter]).filter(Boolean);}
@@ -6895,12 +6934,17 @@ function renderSettings(){
 
   // Chapters
   h+='<section id="stPanel-chapters" role="tabpanel" aria-labelledby="stTab-chapters"'+(section!=='chapters'?' class="hidden"':'')+'>';
-  h+='<div class="st-tools"><div class="st-hint">Meeting day, tenure and member target of each chapter.</div><button type="button" class="btn btn-primary st-addbtn" onclick="showChapterForm()">'+ST_ICO.plus+'Add chapter</button></div>';
-  h+='<div class="st-card"><div class="st-crow st-chd"><div>Chapter</div><div>Meets</div><div>Tenure</div><div>Target</div><div>Opening</div><div>Logins</div><div></div></div>';
-  h+=scopeChapters.map(function(c){
+  h+='<div class="st-tools"><div class="st-hint">Who leads each chapter, its Chapter Director, meeting day and member target.</div>'
+    +'<label class="st-check st-inline"><input type="checkbox" id="stShowInactive"'+(S.setShowInactive?' checked':'')+' onchange="S.setShowInactive=this.checked;renderSettings()"><span>Show inactive</span></label>'
+    +'<button type="button" class="btn btn-primary st-addbtn" onclick="showChapterForm()">'+ST_ICO.plus+'Add chapter</button></div>';
+  h+='<div class="st-card"><div class="st-crow st-chd"><div>Chapter</div><div>Meets</div><div>Led by</div><div>Chapter Director</div><div>Target</div><div>Opening</div><div></div></div>';
+  h+=stChapterList().map(function(c){
     var f=function(k,v){return '<div class="st-cf"><span class="st-k">'+k+'</span>'+v+'</div>';};
-    return '<div class="st-crow"><div class="st-cname"><div class="st-card-name">'+esc(c.name)+'</div>'+(hasManyAreas()?'<div class="st-card-meta">'+esc(areaInfo(areaOf(c)).label)+'</div>':'')+'</div>'
-      +f('Meets',esc(c.day||'-'))+f('Tenure',c.tenure==='oct'?'Oct - Mar':'Apr - Sep')+f('Target',esc(c.target||'-'))+f('Opening',c.openingMembers!=null?esc(c.openingMembers):'-')+f('Logins',(byChap[c.name]||[]).length)
+    var who=function(list,fallback){var n=list.map(function(m){return esc(m.name);});if(!n.length&&fallback)n=[esc(fallback)];return n.length?n.join(', '):'<span class="st-notset">Not set</span>';};
+    var sub=[c.team?esc(c.team):'',hasManyAreas()?esc(areaInfo(areaOf(c)).label):'',c.launchDate?'Launched '+esc(fmtD(c.launchDate)):''].filter(Boolean);
+    var off=c.active===false;
+    return '<div class="st-crow'+(off?' st-off':'')+'"><div class="st-cname"><div class="st-card-name">'+esc(c.name)+(off?' <span class="st-offtag">Inactive</span>':'')+'</div>'+(sub.length?'<div class="st-card-meta">'+sub.join(' &middot; ')+'</div>':'')+'</div>'
+      +f('Meets',esc(c.day||'-'))+f('Led by',who(chapterLeaders(c),c.seniorDirector))+f('Chapter Director',who(chapterDirectors(c)))+f('Target',esc(c.target||'-'))+f('Opening',c.openingMembers!=null?esc(c.openingMembers):'-')
       +'<div class="st-cedit"><button type="button" class="st-ib" title="Edit" aria-label="Edit '+esc(c.name)+'" onclick="editChapter(this.dataset.id)" data-id="'+esc(c.id)+'">'+ST_ICO.edit+'</button></div></div>';
   }).join('')||'<div class="st-none">No chapters</div>';
   h+='</div></section>';
@@ -7043,14 +7087,19 @@ async function doResetPin(){
 function stChapterModal(){
   var h='<div class="st-modal hidden" id="chapterFormCard" onclick="if(event.target===this)cancelChapterForm()">';
   h+='<div class="st-dialog" role="dialog" aria-modal="true" aria-labelledby="chapterFormTitle">';
-  h+='<div class="st-dh"><div><div class="st-dt" id="chapterFormTitle">Add Chapter</div><div class="st-ds">Meeting day, tenure and member target</div></div><button type="button" class="st-ib" onclick="cancelChapterForm()" aria-label="Close">'+ST_ICO.close+'</button></div>';
+  h+='<div class="st-dh"><div><div class="st-dt" id="chapterFormTitle">Add Chapter</div><div class="st-ds">Who runs it, when it meets and its member target</div></div><button type="button" class="st-ib" onclick="cancelChapterForm()" aria-label="Close">'+ST_ICO.close+'</button></div>';
   h+='<div class="st-db"><input type="hidden" id="editChapterId"><div class="fgrid">';
-  h+='<div class="fg full"><label for="fName">Chapter name</label><input type="text" id="fName" oninput="prefillChapterOpening()"></div>';
-  h+='<div class="fg"><label for="fDay">Meeting day</label><select id="fDay"><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Friday</option><option>Saturday</option></select></div>';
+  h+='<div class="fg full"><label for="fName">Chapter name</label><input type="text" id="fName" oninput="prefillChapterOpening()"><div class="tm st-fh">Without "BNI", exactly as in BNI Connect - the TLR and dues uploads find chapters by name.</div></div>';
+  if(isAreaDirector())h+='<div class="fg"><label for="fTeam">Team <span class="tm">(optional)</span></label><input type="text" id="fTeam" maxlength="40" placeholder="A grouping label"></div>';
+  h+='<div class="fg"><label for="fDay">Meeting day</label><select id="fDay"><option>Monday</option><option>Tuesday</option><option>Wednesday</option><option>Thursday</option><option>Friday</option><option>Saturday</option><option>Sunday</option></select></div>';
+  h+='<div class="fg"><label for="fLeader">Led by</label><select id="fLeader"></select><div class="tm st-fh" id="fLeaderNote"></div>'+(isAreaDirector()?'':'<div class="tm st-fh">Set by the Area Director.</div>')+'</div>';
+  h+='<div class="fg"><label for="fDirector">Chapter Director</label><select id="fDirector"></select><div class="tm st-fh" id="fDirectorNote"></div></div>';
   h+='<div class="fg"><label for="fTenure">Tenure</label><select id="fTenure"><option value="apr">Apr-Sep</option><option value="oct">Oct-Mar</option></select></div>';
   h+='<div class="fg"><label for="fTarget">Member target</label><input type="number" id="fTarget" min="0"></div>';
   if(canSetRegions())h+='<div class="fg"><label for="fArea">Region</label><select id="fArea">'+AREAS.map(function(a){return'<option value="'+a.id+'">'+esc(a.label)+'</option>';}).join('')+'</select></div>';
-  h+='<div class="fg full"><label for="fOpening">Opening members <span class="tm">(auto from TLR)</span></label><input type="number" id="fOpening" min="0" placeholder="matched from the TLR"><div class="tm" id="fOpeningHint"></div></div>';
+  h+='<div class="fg"><label for="fOpening">Opening members <span class="tm">(auto from TLR)</span></label><input type="number" id="fOpening" min="0" placeholder="matched from the TLR"><div class="tm" id="fOpeningHint"></div></div>';
+  h+='<div class="fg"><label for="fLaunch">Launch date <span class="tm">(optional)</span></label><input type="date" id="fLaunch"></div>';
+  if(isAreaDirector())h+='<div class="fg full"><label class="st-check"><input type="checkbox" id="fActive" checked><span><strong>Active</strong> - untick to retire the chapter: it leaves the dashboards but keeps all its data, and can be switched back on.</span></label></div>';
   h+='</div></div>';
   h+='<div class="st-df"><button type="button" class="btn btn-secondary" onclick="cancelChapterForm()">Cancel</button><button type="button" class="btn btn-primary" onclick="saveChapter()">Save</button></div>';
   return h+'</div></div>';
@@ -7293,8 +7342,8 @@ async function delMember(id){const m=stMembers().find(x=>x.id===id);
   if(!confirm('Remove '+(m?m.name+' ('+rl(m.role)+')':'this login')+' for good?\nTo keep their history and let them back later, use Edit and untick Active instead.'))return;
   try{await db.collection('members').doc(id).delete();}catch(e){toast('Member NOT removed: '+e.message,6000);return;}
   logActivity('member_deleted',{memberName:m?m.name:id});toast('Removed');}
-function showChapterForm(){document.getElementById('chapterFormTitle').textContent='Add Chapter';document.getElementById('editChapterId').value='';var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaView()!=='all'?areaView():DEFAULT_AREA;['fName','fTarget','fOpening'].forEach(id=>{var el=document.getElementById(id);if(el)el.value='';});var hint=document.getElementById('fOpeningHint');if(hint)hint.textContent='';openSetModal('chapterFormCard','fName');}
-function editChapter(id){const c=S.chapters.find(x=>x.id===id);if(!c)return;document.getElementById('chapterFormTitle').textContent='Edit '+c.name;document.getElementById('editChapterId').value=id;var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaOf(c);document.getElementById('fName').value=c.name;document.getElementById('fDay').value=c.day;document.getElementById('fTenure').value=c.tenure||'apr';document.getElementById('fTarget').value=c.target||'';var op=document.getElementById('fOpening');if(op)op.value=(c.openingMembers!=null?c.openingMembers:'');prefillChapterOpening(true);openSetModal('chapterFormCard','fName');}
+function showChapterForm(){document.getElementById('chapterFormTitle').textContent='Add Chapter';document.getElementById('editChapterId').value='';var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaView()!=='all'?areaView():DEFAULT_AREA;['fName','fTarget','fOpening','fTeam','fLaunch'].forEach(id=>{var el=document.getElementById(id);if(el)el.value='';});var _act=document.getElementById('fActive');if(_act)_act.checked=true;fillChapterPeople(null);var hint=document.getElementById('fOpeningHint');if(hint)hint.textContent='';openSetModal('chapterFormCard','fName');}
+function editChapter(id){const c=(S.allChapters||S.chapters).find(x=>x.id===id);if(!c)return;var _t=document.getElementById('fTeam');if(_t)_t.value=c.team||'';var _l=document.getElementById('fLaunch');if(_l)_l.value=c.launchDate||'';var _act=document.getElementById('fActive');if(_act)_act.checked=c.active!==false;fillChapterPeople(c);document.getElementById('chapterFormTitle').textContent='Edit '+c.name;document.getElementById('editChapterId').value=id;var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaOf(c);document.getElementById('fName').value=c.name;document.getElementById('fDay').value=c.day;document.getElementById('fTenure').value=c.tenure||'apr';document.getElementById('fTarget').value=c.target||'';var op=document.getElementById('fOpening');if(op)op.value=(c.openingMembers!=null?c.openingMembers:'');prefillChapterOpening(true);openSetModal('chapterFormCard','fName');}
 // The opening member count for a newly registered chapter is read from the latest TLR
 // (its Chapter Size). It anchors the chapter's weekly member cascade, so the chapter is
 // never stuck at 0 before its first weekly entry is filled.
@@ -7321,6 +7370,13 @@ async function saveChapter(){const id=document.getElementById('editChapterId').v
   if(opening!=null&&opening!=='')data.openingMembers=+opening||0;
   // The chapter's region (only the ED / BNI Office see this field; the server enforces it).
   if(document.getElementById('fArea'))data.area=document.getElementById('fArea').value;
+  // Team and Active: Area Directors, the ED and the BNI Office. Launch date: everyone here.
+  if(isAreaDirector()){var _team=document.getElementById('fTeam'),_act=document.getElementById('fActive');if(_team)data.team=_team.value.trim();if(_act)data.active=!!_act.checked;}
+  var _launch=document.getElementById('fLaunch');if(_launch)data.launchDate=_launch.value||'';
+  // Led by / Chapter Director are sent only when changed (they move the chapter between accounts).
+  var _L=document.getElementById('fLeader'),_D=document.getElementById('fDirector');
+  if(isAreaDirector()&&_L&&_L.value!==(_L.dataset.initial||''))data.leaderId=_L.value;
+  if(_D&&_D.value!==(_D.dataset.initial||''))data.directorId=_D.value;
   const btn=window.event&&window.event.target;if(btn&&btn.tagName==='BUTTON')btn.disabled=true;
   // No id means "add": the server then refuses a name that already exists instead of
   // replacing that chapter. With an id it is an edit of that chapter.

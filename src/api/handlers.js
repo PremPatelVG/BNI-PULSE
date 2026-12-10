@@ -174,7 +174,7 @@ function newMiyagiMembers(list) {
 const CHAPTER_ACCOUNT_ROLES = new Set(["dc", "cd", "sa1", "sa2"]);
 
 // The chapter fields a Senior Director may set (what the Settings chapter form sends).
-const SRDC_CHAPTER_FIELDS = new Set(["id", "name", "day", "tenure", "target", "order", "openingMembers"]);
+const SRDC_CHAPTER_FIELDS = new Set(["id", "name", "day", "tenure", "target", "order", "openingMembers", "launchDate", "directorId"]);
 
 // The region a Senior Director's (or other non-AD caller's) chapters are in - the region
 // of the first chapter on their account. Used when such a caller adds a chapter.
@@ -281,6 +281,58 @@ async function assertCanSaveConfig(user, body) {
   if (mine && changes.some(area => !mine.includes(area))) {
     throw forbidden("You can only change your own region's settings");
   }
+}
+
+// "Led by" and "Chapter Director" on a chapter. A chapter has one leading Senior Director
+// and one Chapter Director: the chosen person gets the chapter on their account (that is
+// what lets them open it), anyone else in that post loses it, and the chapter's own
+// seniorDirector name and its accounts' "Reports to" follow the leader. "" = nobody.
+async function assignChapterPeople(user, chapterRef, chapterName, { leaderId, directorId }) {
+  const db = getDb();
+  const holders = (await db.collection("members").where("chapters", "array-contains", chapterName).get()).docs;
+  const batch = db.batch();
+  const changed = new Map();   // id -> { ref, data }
+  const edit = (doc, data) => { const cur = changed.get(doc.id) || { ref: doc.ref, data: { ...doc.data() } }; Object.assign(cur.data, data); changed.set(doc.id, cur); return cur.data; };
+  const withoutChapter = data => { const chapters = [...new Set(memberChapters(data))].filter(c => c !== chapterName); return { chapters, chapter: chapters[0] || "" }; };
+  const withChapter = data => { const chapters = [...new Set([...memberChapters(data), chapterName])]; return { chapters, chapter: data.chapter || chapters[0] }; };
+  const pick = async (id, roles, label) => {
+    if (!id) return null;
+    const doc = await db.collection("members").doc(String(id)).get();
+    if (!doc.exists || !roles.includes(doc.data().role) || doc.data().active === false) throw badRequest(`Choose an active ${label}`);
+    assertCanManageMember(user, [doc.data().role], [...memberChapters(doc.data()), chapterName], []);
+    return doc;
+  };
+  let leaderName;
+  if (leaderId !== undefined) {
+    const leader = await pick(leaderId, ["srdc"], "Senior Director");
+    for (const d of holders) if (d.data().role === "srdc" && d.id !== leaderId) {
+      assertCanManageMember(user, ["srdc"], memberChapters(d.data()), []);
+      edit(d, withoutChapter(d.data()));
+    }
+    if (leader) edit(leader, withChapter(leader.data()));
+    leaderName = leader ? leader.data().name || "" : "";
+    batch.set(chapterRef, { seniorDirector: leaderName, seniorDirectorId: leader ? leader.id : "" }, { merge: true });
+  }
+  if (directorId !== undefined) {
+    const director = await pick(directorId, ["dc", "cd"], "Chapter Director");
+    for (const d of holders) if ((d.data().role === "dc" || d.data().role === "cd") && d.id !== directorId) {
+      assertCanManageMember(user, [d.data().role], memberChapters(d.data()), []);
+      edit(d, withoutChapter(d.data()));
+    }
+    if (director) edit(director, withChapter(director.data()));
+  }
+  if (leaderName !== undefined) {
+    // The chapter's Chapter Director and SA accounts report to its leader.
+    for (const d of holders) if (["dc", "cd", "sa1", "sa2"].includes(d.data().role)) {
+      const data = changed.get(d.id)?.data || d.data();
+      const map = { ...(data.chapterReportsTo || {}) };
+      if (leaderName) map[chapterName] = leaderName; else delete map[chapterName];
+      edit(d, { chapterReportsTo: map, reportsTo: [...new Set(Object.values(map).filter(Boolean))].join("; ") });
+    }
+  }
+  for (const { ref, data } of changed.values()) batch.set(ref, data);
+  await batch.commit();
+  invalidateSnapshotCache("members");
 }
 
 // Who may write or delete a member account. `roles` lists every role involved - the
@@ -800,7 +852,17 @@ export async function routeApi({ method, segments, body, authorization, query, i
       const notAllowed = Object.keys(body).filter(key => !SRDC_CHAPTER_FIELDS.has(key));
       if (notAllowed.length) throw forbidden(`Only the Area Director can change: ${notAllowed.join(", ")}`);
     }
-    const { id: _id, ...chapter } = { ...body, name };
+    // Settings > Chapters fields: an optional team label, the launch date, and whether the
+    // chapter is active (a retired chapter keeps its data but leaves the dashboards).
+    if (body.team !== undefined && !(typeof body.team === "string" && body.team.length <= 40)) throw badRequest("Team must be a short label");
+    if (body.launchDate !== undefined && !(body.launchDate === "" || (typeof body.launchDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.launchDate)))) throw badRequest("Launch date must be a date");
+    if (body.active !== undefined && typeof body.active !== "boolean") throw badRequest("active must be true or false");
+    if (body.day !== undefined && !CALL_DAYS.has(body.day)) throw badRequest("Meeting day must be a day of the week");
+    // Who leads the chapter (a Senior Director) and its Chapter Director are chosen on the
+    // chapter; they are stored on those people's accounts (see assignChapterPeople).
+    const { leaderId, directorId } = body;
+    if (leaderId !== undefined && !isAreaDirector(user)) throw forbidden("Only the Area Director can change who leads a chapter");
+    const { id: _id, leaderId: _leader, directorId: _director, ...chapter } = { ...body, name };
     // The region the chapter belongs to. The ED and BNI Office choose it; an Area Director
     // (or Senior Director) adds chapters to their own region and cannot move one out.
     if (chapter.area !== undefined && !isKnownArea(chapter.area)) throw badRequest("Unknown region");
@@ -813,6 +875,7 @@ export async function routeApi({ method, segments, body, authorization, query, i
       if (!prev) chapter.area = own;
     }
     await ref.set(chapter, { merge: Boolean(prev) });
+    if (leaderId !== undefined || directorId !== undefined) await assignChapterPeople(user, ref, name, { leaderId, directorId });
     invalidateSnapshotCache("chapters");
     await writeActivity(user, "chapter_saved", { chapterName: name, created: !prev });
     return ok({ chapter: { id: ref.id, ...chapter } }, 201);
