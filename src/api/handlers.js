@@ -45,6 +45,7 @@ import {
   filterRowsToScope,
   forbidden,
   isAreaDirector,
+  isChapterRole,
   isKnownArea,
   isRegionWide,
   isSeniorDirector,
@@ -209,11 +210,60 @@ async function callerAreas(user) {
 // fields the dashboard writes, so an account that runs one region may change nothing else
 // there (the PIN fields have their own endpoint).
 const CALL_DAYS = new Set(["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]);
+// Settings > Region "Lock weekly data after N weeks": Chapter Directors and SAs cannot
+// change (or delete) a week more than N weeks back. Senior Directors, Area Directors, the
+// Executive Director and the BNI Office can always correct it. 0 / unset = no lock.
+export function weekLockCutoff(weeks, today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)) {
+  if (!weeks) return "";
+  const d = new Date(today + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() - weeks * 7);
+  return d.toISOString().slice(0, 10);
+}
+async function assertWeekOpen(user, chapterName, date) {
+  if (!isChapterRole(user)) return;
+  const area = (await chapterAreaLookup())(chapterName);
+  const weeks = (await currentConfig())?.regionSettings?.[area]?.editLockWeeks || 0;
+  const cutoff = weekLockCutoff(weeks);
+  if (cutoff && String(date) < cutoff) {
+    throw forbidden(`Weeks more than ${weeks} week${weeks === 1 ? "" : "s"} back are locked - ask your Senior Director to change this entry`);
+  }
+}
+
+// A region's own settings (meta/config.regionSettings[region]), edited in Settings > Region:
+// the targets its Overview and Planning measure against, and the weekly edit lock. A
+// value left unset keeps the built-in default, so nothing changes until someone saves one.
+const REGION_SETTING_FIELDS = {
+  name: v => typeof v === "string" && v === v.trim() && v.length >= 2 && v.length <= 40,
+  memberGoal: v => Number.isInteger(v) && v >= 0 && v <= 100000,
+  inductionTarget: v => Number.isInteger(v) && v >= 0 && v <= 100000,
+  supportStartMonth: v => Number.isInteger(v) && v >= 0 && v <= 12,          // 0 = not set
+  tenureEnd: v => v === "" || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))),
+  editLockWeeks: v => Number.isInteger(v) && v >= 0 && v <= 52               // 0 = no lock
+};
+export function regionLabel(cfg, area) {
+  const name = cfg?.regionSettings?.[area]?.name;
+  return name || (AREAS.find(a => a.id === area) || {}).label || area;
+}
+
 async function assertCanSaveConfig(user, body) {
   const changes = [];
   for (const [key, value] of Object.entries(body || {})) {
     if (key === "srPin" || key === "srPinHash" || key === "srPinChangedAt") continue;   // dropped by the caller
-    if (key === "srCallDays") {
+    if (key === "regionSettings") {
+      // Area Directors (their own region), the Executive Director and the BNI Office.
+      if (!isAreaDirector(user)) throw forbidden("Only an Area Director, the Executive Director or the BNI Office account can change region settings");
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw badRequest("regionSettings must list settings per region");
+      for (const [area, settings] of Object.entries(value)) {
+        if (!isKnownArea(area)) throw badRequest("Unknown region");
+        if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw badRequest("A region's settings must be a list of fields");
+        for (const [field, v] of Object.entries(settings)) {
+          const valid = REGION_SETTING_FIELDS[field];
+          if (!valid) throw badRequest(`Unknown region setting "${field}"`);
+          if (!valid(v)) throw badRequest(`Region setting "${field}" is not valid`);
+        }
+        changes.push(area);
+      }
+    } else if (key === "srCallDays") {
       if (!value || typeof value !== "object" || Array.isArray(value)) throw badRequest("srCallDays must list a day per region");
       for (const [area, day] of Object.entries(value)) {
         if (!isKnownArea(area)) throw badRequest("Unknown region");
@@ -229,7 +279,7 @@ async function assertCanSaveConfig(user, body) {
   }
   const mine = await callerAreas(user);
   if (mine && changes.some(area => !mine.includes(area))) {
-    throw forbidden("You can only change the team call day of your own region");
+    throw forbidden("You can only change your own region's settings");
   }
 }
 
@@ -512,7 +562,7 @@ async function login(body, ip) {
 // in (`areas`; empty for the Executive Director and Viewers, who work in every region),
 // and the regions in use come with their number of chapters.
 async function loginDirectory() {
-  const [members, chapters] = await Promise.all([cachedSnapshotCollection("members"), cachedSnapshotCollection("chapters")]);
+  const [members, chapters, cfg] = await Promise.all([cachedSnapshotCollection("members"), cachedSnapshotCollection("chapters"), currentConfig()]);
   const chapterArea = new Map(chapters.filter(c => c.name).map(c => [c.name, areaOf(c)]));
   const areasOf = member => {
     if (member.role === "ad") return [areaOf(member)];
@@ -526,7 +576,7 @@ async function loginDirectory() {
   chapters.forEach(c => { if (c.name) chapterCount[areaOf(c)] = (chapterCount[areaOf(c)] || 0) + 1; });
   return ok({
     members: members.map(member => ({ id: member.id, ...loginDirectoryMember(member), areas: areasOf(member) })),
-    regions: AREAS.filter(a => chapterCount[a.id]).map(a => ({ id: a.id, label: a.label, chapters: chapterCount[a.id] }))
+    regions: AREAS.filter(a => chapterCount[a.id]).map(a => ({ id: a.id, label: regionLabel(cfg, a.id), chapters: chapterCount[a.id] }))
   });
 }
 
@@ -806,6 +856,7 @@ export async function routeApi({ method, segments, body, authorization, query, i
 
   if (first === "weekly-data" && second && third && method === "PUT") {
     assertCanWriteChapter(user, second);
+    await assertWeekOpen(user, second, third);
     const id = `${second}_${third}`;
     // Who saved it last - the account, plus its name and role so every chapter account
     // (SA, DC or Senior DC) can be told whose data they are about to replace.
@@ -821,6 +872,7 @@ export async function routeApi({ method, segments, body, authorization, query, i
 
   if (first === "weekly-data" && second && third && method === "DELETE") {
     assertCanWriteChapter(user, second);
+    await assertWeekOpen(user, second, third);
     await getDb().collection("weeklyData").doc(`${second}_${third}`).delete();
     invalidateSnapshotCache("weeklyData");
     await writeActivity(user, "weekly_entry_deleted", { chapter: second, date: third });
@@ -857,9 +909,19 @@ export async function routeApi({ method, segments, body, authorization, query, i
     // includes srPinChangedAt: a date in the future would sign the BNI Office out for good.
     const { srPin: _blockedPin, srPinHash: _blockedHash, srPinChangedAt: _blockedChangedAt, ...safeBody } = body || {};
     const meta = await setMetaDoc(second, safeBody, true);
-    // A change of one region's team call day belongs to that region's activity.
-    const dayAreas = second === "config" && safeBody.srCallDays && typeof safeBody.srCallDays === "object" ? Object.keys(safeBody.srCallDays) : [];
-    await writeActivity(user, "meta_saved", { docId: second }, { area: dayAreas.length === 1 ? dayAreas[0] : null });
+    if (second === "config" && safeBody.regionSettings) {
+      // Logged per region as "Region settings", with the fields that were saved.
+      const cfg = await currentConfig();
+      for (const [area, settings] of Object.entries(safeBody.regionSettings)) {
+        await writeActivity(user, "region_settings_saved", { region: regionLabel(cfg, area), fields: Object.keys(settings).join(", ") }, { area });
+      }
+    }
+    const rest = Object.keys(safeBody).filter(k => k !== "regionSettings");
+    if (rest.length) {
+      // A change of one region's team call day belongs to that region's activity.
+      const dayAreas = second === "config" && safeBody.srCallDays && typeof safeBody.srCallDays === "object" ? Object.keys(safeBody.srCallDays) : [];
+      await writeActivity(user, "meta_saved", { docId: second }, { area: dayAreas.length === 1 ? dayAreas[0] : null });
+    }
     return ok({ meta: scopeMetaDoc(user, second, meta) });
   }
 

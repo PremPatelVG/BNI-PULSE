@@ -84,7 +84,7 @@ test("Area Director targets: Ahmedabad's targets, none for North Gujarat", async
   html = await card(NG, 20);
   assert.match(html, /Members and Movement - North Gujarat/);
   assert.doesNotMatch(html, /4404|Support Scorecard|per quarter/);
-  assert.match(html, /No member target is set for North Gujarat/);
+  assert.match(html, /No member goal is set for North Gujarat/);
 });
 
 test("the North Gujarat Area Director's overview has no Ahmedabad targets", async () => {

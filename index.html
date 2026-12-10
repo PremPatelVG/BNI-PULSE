@@ -413,6 +413,8 @@ input:focus,select:focus,textarea:focus,.ms-btn:focus{border-color:var(--red);bo
 .st-cdrow{display:flex;gap:8px;align-items:center;margin-bottom:8px;max-width:420px;}
 .st-cdrow select,.st-cdrow input{flex:1;}
 .st-cdl{min-width:110px;font-weight:700;font-size:13px;}
+.st-rgrid{gap:16px 18px;}
+.st-fh{margin-top:3px;line-height:1.4;}
 body.st-modal-open{overflow:hidden;}
 .st-modal{position:fixed;inset:0;background:rgba(17,18,24,.55);z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;}
 .st-dialog{background:var(--card);border-radius:16px;width:100%;max-width:560px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:var(--sh-lg);}
@@ -2933,7 +2935,7 @@ function subAll(){
   // miyagiMembers and activityLog are intentionally NOT subscribed here - they are
   // fetched on demand by the tabs that need them (see reloadOnDemand).
   const u11=db.collection('meta').doc('lengthOfMembership').onSnapshot(d=>{if(d.exists)S.lomData=d.data().rows||[];});
-  const u13=db.collection('meta').doc('config').onSnapshot(d=>{S.srCallDay=(d.exists&&d.data().srCallDay)||'Friday';S.srCallDays=(d.exists&&d.data().srCallDays)||{};if(S.tab==='reports')renderReportContent();if(S.tab==='settings')renderSettings();});
+  const u13=db.collection('meta').doc('config').onSnapshot(d=>{S.srCallDay=(d.exists&&d.data().srCallDay)||'Friday';S.srCallDays=(d.exists&&d.data().srCallDays)||{};S.regionSettings=(d.exists&&d.data().regionSettings)||{};renderAreaSwitch();if(S.tab==='reports')renderReportContent();if(S.tab==='settings')renderSettings();if(S.tab==='planning')renderPlanningTab();});
   // 12-Month Growth summary (imported from the June-2025 + Commission sheets): powers
   // the Cumulative Net Add card on the Overview.
   const u14=db.collection('meta').doc('growthSummary').onSnapshot(d=>{S.growthData=d.exists?d.data():null;if(S.tab==='overview')renderOverview();});
@@ -3073,7 +3075,45 @@ const DEFAULT_AREA='ahmedabad';
 const AREA_VIEW_KEY='areaView';
 function isAreaId(v){return AREAS.some(function(a){return a.id===v;});}
 function areaOf(rec){return rec&&isAreaId(rec.area)?rec.area:DEFAULT_AREA;}
-function areaInfo(id){return AREAS.find(function(a){return a.id===id;})||AREAS[0];}
+// Settings > Region (meta/config.regionSettings[region]). A value nobody has saved keeps
+// the built-in default, so the dashboard reads exactly as before until one is set.
+function regionSettings(area){var all=S.regionSettings||{};return all[area]||{};}
+function areaInfo(id){
+  var a=AREAS.find(function(x){return x.id===id;})||AREAS[0],name=regionSettings(a.id).name;
+  return name?Object.assign({},a,{label:name,short:name}):a;
+}
+// The Overview's region targets: the member goal and the support-year induction target,
+// split into four quarters (any remainder goes to the last). null = no targets set.
+function regionTargets(area){
+  var a=AREAS.find(function(x){return x.id===area;})||AREAS[0],base=a.targets||{},s=regionSettings(a.id);
+  var members=s.memberGoal!=null?s.memberGoal:(base.members||0),year=s.inductionTarget!=null?s.inductionTarget:(base.year||0);
+  if(!members&&!year)return null;
+  var quarters=year?(base.quarters||AREA_DIRECTOR_SUPPORT_QUARTER_COUNT):0;
+  return{members:members,year:year,quarters:quarters,quarterTarget:function(qi){var b=Math.floor(year/quarters);return qi===quarters-1?year-b*(quarters-1):b;}};
+}
+// The first day of the support year: the latest 1st of the chosen month. Not set: the
+// current month, as before the setting existed.
+function supportYearStart(area,today){
+  var t=today||new Date(),m=+regionSettings(area).supportStartMonth||0;
+  if(!m)return new Date(t.getFullYear(),t.getMonth(),1);
+  return new Date(t.getMonth()+1>=m?t.getFullYear():t.getFullYear()-1,m-1,1);
+}
+// The end of the leadership term Planning counts down to: the date set in Settings, or
+// the end of the current BNI term (30 Sep for Apr-Sep, 31 Mar for Oct-Mar).
+function autoTenureEnd(todayIso){
+  var t=todayIso||todayISO(),y=+t.slice(0,4),m=+t.slice(5,7);
+  return m>=4&&m<=9?y+'-09-30':(m>=10?(y+1)+'-03-31':y+'-03-31');
+}
+function tenureEndFor(area,todayIso){return regionSettings(area).tenureEnd||autoTenureEnd(todayIso);}
+// Settings > Region "Lock weekly data after N weeks": a Chapter Director or SA cannot change
+// a week more than N weeks back (the server refuses it too). Leaders can always correct it.
+function weekLockWeeks(chapter){var c=S.chapters.find(function(x){return x.name===chapter;});return +regionSettings(areaOf(c)).editLockWeeks||0;}
+function weekLockedFor(chapter,date){
+  if(!S.user||['dc','cd','sa1','sa2'].indexOf(S.user.role)<0||!chapter||!date)return false;
+  var w=weekLockWeeks(chapter);if(!w)return false;
+  var d=new Date(todayISO()+'T00:00:00');d.setDate(d.getDate()-w*7);
+  return date<toLocalISODate(d);
+}
 function chapterAreaOf(name){return areaOf((S.chapters||[]).find(function(c){return c.name===name;}));}
 function areasInUse(){return uniqueList((S.chapters||[]).map(areaOf));}
 function hasManyAreas(){return areasInUse().length>1;}
@@ -3143,7 +3183,7 @@ function renderAreaSwitch(){
   if(!host)return;
   if(!many||!seesAllAreas()){host.innerHTML='';host.style.display='none';return;}
   var v=areaView();
-  var opts=AREAS.map(function(a){return{id:a.id,label:a.label,short:a.short};});
+  var opts=AREAS.map(function(a){var i=areaInfo(a.id);return{id:a.id,label:i.label,short:i.short};});
   host.style.display='inline-flex';
   host.innerHTML='<div class="area-sw" role="group" aria-label="Region">'
     +opts.map(function(o){return'<button type="button" class="'+(o.id===v?'on':'')+'" aria-pressed="'+(o.id===v)+'" onclick="setAreaView(\''+o.id+'\')">'+esc(o.label)+'</button>';}).join('')
@@ -3484,7 +3524,7 @@ function renderAreaDirectorTargets(totalMembers,scoreChapters,weekEntries){
   scoreChapters=scoreChapters||visibleChapters();
   // Targets belong to a region: Ahmedabad has them, North Gujarat has none (T is null).
   // They are counted on that region's chapters only.
-  var tArea=targetsArea(),T=areaInfo(tArea).targets;
+  var tArea=targetsArea(),T=regionTargets(tArea);
   var inArea=scoreChapters.filter(function(c){return areaOf(c)===tArea;});
   if(inArea.length!==scoreChapters.length){
     var inNames=inArea.map(function(c){return c.name;});
@@ -3508,8 +3548,7 @@ function renderAreaDirectorTargets(totalMembers,scoreChapters,weekEntries){
   var memberTarget=T?T.members:0;
   var memberPct=memberTarget?Math.min(100,Math.round((totalMembers/memberTarget)*100)):0;
   var memberGap=Math.max(0,memberTarget-totalMembers);
-  var supportStart=new Date();
-  supportStart=new Date(supportStart.getFullYear(),supportStart.getMonth(),1);
+  var supportStart=supportYearStart(tArea);
   function isoDate(d){return new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())).toISOString().split('T')[0];}
   function supportMovementForRange(startIso,endIso){
     var movement={inductions:0,drops:0};
@@ -3541,9 +3580,10 @@ function renderAreaDirectorTargets(totalMembers,scoreChapters,weekEntries){
     }
     var movement=supportMovementForRange(qStartIso,qEndIso);
     var actual=movement.inductions;
-    var gap=Math.max(0,T.quarter-actual);
-    var pct=Math.min(100,Math.round((actual/T.quarter)*100));
-    supportQuarters.push({label:'Q'+(qi+1),months:qMonths,start:qStartIso,end:qEndIso,target:T.quarter,actual:actual,drops:movement.drops,net:movement.net,gap:gap,pct:pct});
+    var qTarget=T.quarterTarget(qi);
+    var gap=Math.max(0,qTarget-actual);
+    var pct=qTarget?Math.min(100,Math.round((actual/qTarget)*100)):0;
+    supportQuarters.push({label:'Q'+(qi+1),months:qMonths,start:qStartIso,end:qEndIso,target:qTarget,actual:actual,drops:movement.drops,net:movement.net,gap:gap,pct:pct});
   }
   var supportActual=supportQuarters.reduce(function(s,q){return s+q.actual;},0);
   var supportDrops=supportQuarters.reduce(function(s,q){return s+q.drops;},0);
@@ -3584,15 +3624,15 @@ function renderAreaDirectorTargets(totalMembers,scoreChapters,weekEntries){
           <div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;">${T?'Total Members / Score':'Total Members'}</div>
           <div style="display:flex;align-items:flex-end;gap:7px;margin-top:6px;">
             <div style="font-size:30px;font-weight:900;color:var(--navy);line-height:1;">${totalMembers}</div>
-            ${T?`<div style="font-size:15px;font-weight:800;color:var(--muted);padding-bottom:2px;">/ ${memberTarget}</div>`:''}
+            ${memberTarget?`<div style="font-size:15px;font-weight:800;color:var(--muted);padding-bottom:2px;">/ ${memberTarget}</div>`:''}
           </div>
           ${membersFrom?`<div style="font-size:11px;color:var(--muted);margin-top:4px;">${esc(membersFrom)}</div>`:''}
-          ${T?`<div style="height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin-top:10px;">
+          ${memberTarget?`<div style="height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin-top:10px;">
             <div style="height:100%;width:${memberPct}%;background:var(--green);border-radius:999px;"></div>
           </div>
           <div style="display:flex;justify-content:space-between;margin-top:7px;font-size:11px;color:var(--muted);">
             <span>${memberPct}% achieved</span><span>${memberGap} gap</span>
-          </div>`:`<div style="font-size:11px;color:var(--muted);margin-top:8px;">No member target is set for ${esc(areaInfo(tArea).label)}.</div>`}
+          </div>`:`<div style="font-size:11px;color:var(--muted);margin-top:8px;">No member goal is set for ${esc(areaInfo(tArea).label)}${isAreaDirector()?' - set one in Settings &gt; Region':''}.</div>`}
         </div>
         <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px;">
           ${(function(){
@@ -3638,14 +3678,14 @@ function renderAreaDirectorTargets(totalMembers,scoreChapters,weekEntries){
           </div>
           <div style="font-size:11px;color:var(--muted);margin-top:9px;">Cumulative compares each chapter's live TLR size with its ${esc(shortMonthLabel(cumNet?cumNet.month:(S.monthlyMembers||{}).baselineMonth))} size${cumNet&&cumNet.source==='tlr'?' (from the region TLRs; a chapter that started during the year counts from 0)':''}, or with its first month in the 12-month data where earlier TLRs are missing. Recent movement is inductions minus drops in the selected window.</div>
         </div>
-        ${T?`<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px;">
+        ${T&&T.year?`<div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px;">
           <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;">
             <div>
               <div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;">Support Scorecard Target</div>
               <div style="font-size:24px;font-weight:900;color:var(--purple);margin-top:4px;">${supportActual} / ${T.year}</div>
               <div style="font-size:11px;color:var(--muted);margin-top:2px;">Drops ${supportDrops} - Net ${supportNet>0?'+':''}${supportNet}</div>
             </div>
-            <div style="font-size:11px;color:var(--muted);text-align:right;">inductions<br>${T.quarter} per quarter</div>
+            <div style="font-size:11px;color:var(--muted);text-align:right;">inductions<br>${T.quarterTarget(0)} per quarter</div>
           </div>
           <div style="height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin-top:10px;">
             <div style="height:100%;width:${supportYearPct}%;background:var(--purple);border-radius:999px;"></div>
@@ -4372,6 +4412,13 @@ function entrySaversText(e){
 
 function renderWeekEntryNote(e){
   const el=document.getElementById('entryWeekNote');if(!el)return;
+  const _lch=entryChapter(),_ldate=document.getElementById('eDate')?.value;
+  if(weekLockedFor(_lch,_ldate)){
+    const w=weekLockWeeks(_lch);
+    el.style.display='block';
+    el.innerHTML='<strong>This week is locked.</strong> Weeks more than '+w+' week'+(w===1?'':'s')+' back can only be changed by your Senior Director or Area Director.';
+    return;
+  }
   if(!e){el.style.display='none';el.innerHTML='';return;}
   const showing=EDITING_ENTRY===e.chapter+'|'+e.date;
   el.style.display='block';
@@ -4639,6 +4686,7 @@ async function saveEntryNow(){
   if(!ch||!date){toast('Select chapter and date');return;}
   const chObj=S.chapters.find(c=>c.name===ch);
   if(chObj){const expD=DAYS.indexOf(chObj.day);const selD=new Date(date+'T00:00:00').getDay();if(selD!==expD){toast(`Warning: ${ch} meets on ${chObj.day}s`);return;}}
+  if(weekLockedFor(ch,date)){toast('This week is locked - weeks more than '+weekLockWeeks(ch)+' weeks back can only be changed by your Senior Director or Area Director',7000);return;}
   // Check against what is on the server right now, not this browser's copy (which can
   // be minutes old), so an entry someone else just saved is never overwritten unasked.
   if(!isLocalPreviewMode())await refreshSnapshot();
@@ -6620,9 +6668,13 @@ var ST_ICO={
   lock:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   close:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
 };
-var ST_SECTIONS=[{id:'people',label:'People & logins'},{id:'chapters',label:'Chapters'},{id:'general',label:'General'}];
+// Region settings are for Area Directors (their own region), the ED and the BNI Office.
+function stSections(){
+  return(isAreaDirector()?[{id:'region',label:'Region'}]:[]).concat([{id:'people',label:'People & logins'},{id:'chapters',label:'Chapters'},{id:'general',label:'General'}]);
+}
 var ST_RANK={ed:0,ad:1,srdc:2,viewer:3,dc:4,cd:4,sa1:5,sa2:6};
 function settingsSection(){
+  var ST_SECTIONS=stSections();
   if(!ST_SECTIONS.some(function(s){return s.id===S.setSection;})){
     var v='';try{v=localStorage.getItem('settingsSection')||'';}catch(e){}
     S.setSection=ST_SECTIONS.some(function(s){return s.id===v;})?v:'people';
@@ -6631,7 +6683,7 @@ function settingsSection(){
 }
 function setSettingsSection(id){
   S.setSection=id;try{localStorage.setItem('settingsSection',id);}catch(e){}
-  ST_SECTIONS.forEach(function(s){
+  stSections().forEach(function(s){
     var p=document.getElementById('stPanel-'+s.id);if(p)p.classList.toggle('hidden',s.id!==id);
     var t=document.getElementById('stTab-'+s.id);if(t)t.setAttribute('aria-selected',s.id===id?'true':'false');
   });
@@ -6720,9 +6772,11 @@ function renderSettings(){
   var counts={people:Object.keys(people).length,chapters:scopeChapters.length};
 
   var h='<div class="st-head"><div><h2 class="st-title">Settings</h2><div class="st-sub">Logins, chapters and the team call day'+(showRegionNames()&&areaView()!=='all'?' &middot; '+esc(areaInfo(areaView()).label):'')+'</div></div></div>';
-  h+='<div class="st-tabs" role="tablist" aria-label="Settings sections">'+ST_SECTIONS.map(function(s){
+  h+='<div class="st-tabs" role="tablist" aria-label="Settings sections">'+stSections().map(function(s){
     return '<button type="button" role="tab" class="st-tab" id="stTab-'+s.id+'" aria-controls="stPanel-'+s.id+'" aria-selected="'+(s.id===section)+'" onclick="setSettingsSection(\''+s.id+'\')">'+s.label+(counts[s.id]!=null?'<span class="st-count">'+counts[s.id]+'</span>':'')+'</button>';
   }).join('')+'</div>';
+
+  if(isAreaDirector())h+=stRegionPanel(section);
 
   // People & logins
   h+='<section id="stPanel-people" role="tabpanel" aria-labelledby="stTab-people"'+(section!=='people'?' class="hidden"':'')+'>';
@@ -6777,6 +6831,57 @@ function renderSettings(){
     popSelects();
   }
   applySettingsFilter();
+}
+// Settings > Region: one region's name and the targets its Overview and Planning measure
+// against, plus the weekly edit lock. The ED and BNI Office edit the region on screen (the
+// switch at the top); an Area Director edits their own region.
+function stRegionArea(){
+  if(areaView()!=='all')return areaView();
+  var me=S.members.find(function(m){return m.id===S.user?.id;});
+  return me&&me.role==='ad'?areaOf(me):targetsArea();
+}
+var ST_MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+function stRegionPanel(section){
+  var area=stRegionArea(),info=areaInfo(area),s=regionSettings(area),T=regionTargets(area)||{members:0,year:0};
+  var autoEnd=autoTenureEnd(),startM=+s.supportStartMonth||0,f=function(label,forId,input,hint){return '<div class="fg"><label for="'+forId+'">'+label+'</label>'+input+'<div class="tm st-fh">'+hint+'</div></div>';};
+  var h='<section id="stPanel-region" role="tabpanel" aria-labelledby="stTab-region"'+(section!=='region'?' class="hidden"':'')+'>';
+  h+='<div class="st-tools"><div class="st-hint">The targets '+esc(info.label)+'\'s Overview and Planning measure against'+(seesAllAreas()&&hasManyAreas()?'. Switch region at the top of the page to edit the other one':'')+'.</div></div>';
+  h+='<div class="st-card st-pad"><div class="st-ct">'+esc(info.label)+'</div><div class="st-cd">Each region keeps its own values. Nothing here changes chapters or people.</div><div class="fgrid st-rgrid">';
+  h+=f('Region name','rsName','<input type="text" id="rsName" maxlength="40" value="'+esc(info.label)+'">','Shown in the header, on reports and on the sign-in page.');
+  h+=f('Regional member goal','rsGoal','<input type="number" id="rsGoal" min="0" step="1" value="'+esc(T.members||0)+'">','The total membership the region is aiming for. The Overview shows progress towards it. 0 = no goal.');
+  h+=f('Support-year induction target','rsInduct','<input type="number" id="rsInduct" min="0" step="1" value="'+esc(T.year||0)+'">','New members to induct in the support year, split into four quarters on the Overview (any remainder goes to the last quarter). 0 = none.');
+  h+=f('Support year starts','rsStart','<select id="rsStart"><option value="0">Not set - the current month</option>'+ST_MONTHS.map(function(m,i){return'<option value="'+(i+1)+'"'+(startM===i+1?' selected':'')+'>'+m+'</option>';}).join('')+'</select>','The month the support year begins; the four quarters are counted from here.');
+  h+=f('Tenure ends','rsTenure','<input type="date" id="rsTenure" value="'+esc(s.tenureEnd||'')+'">','Planning counts the weeks left to this date. Left blank: the end of the current BNI term ('+esc(fmtD(autoEnd))+').');
+  h+=f('Lock weekly data after (weeks)','rsLock','<input type="number" id="rsLock" min="0" max="52" step="1" value="'+esc(+s.editLockWeeks||0)+'">','Chapter Directors and SAs cannot change a week older than this. Senior Directors, Area Directors, the ED and the BNI Office can always correct it. 0 = no lock.');
+  h+='</div><div class="btn-row"><button type="button" class="btn btn-primary" id="rsSave" onclick="saveRegionSettings(\''+area+'\')">Save</button></div></div>';
+  if(seesAllAreas()){
+    h+='<div class="st-sec"><span>Regions</span></div><div class="st-card">'+AREAS.map(function(a){
+      var n=S.chapters.filter(function(c){return areaOf(c)===a.id;}).length,on=a.id===area;
+      return '<div class="st-person"><div class="st-pmain"><div class="st-pname"><span class="st-nm">'+esc(areaInfo(a.id).label)+'</span></div><div class="st-pmeta">'+n+' chapter'+(n===1?'':'s')+'</div></div>'
+        +(on?'<span class="st-lock">On screen</span>':'<button type="button" class="btn btn-secondary btn-sm" onclick="setAreaView(\''+a.id+'\')">Open</button>')+'</div>';
+    }).join('')+'</div>';
+  }
+  return h+'</section>';
+}
+async function saveRegionSettings(area){
+  var val=function(id){var el=document.getElementById(id);return el?String(el.value==null?'':el.value).trim():'';};
+  var name=val('rsName');
+  if(name.length<2||name.length>40){toast('The region name needs 2 to 40 characters');return;}
+  var whole=function(id,max){var x=val(id);if(x==='')return 0;return /^\d+$/.test(x)&&+x<=max?+x:null;};
+  var goal=whole('rsGoal',100000),ind=whole('rsInduct',100000),lock=whole('rsLock',52);
+  if(goal==null||ind==null){toast('The member goal and induction target must be whole numbers (0 or more)');return;}
+  if(lock==null){toast('Lock weekly data after: a whole number of weeks, 0 to 52');return;}
+  var tenure=val('rsTenure');
+  if(tenure&&!/^\d{4}-\d{2}-\d{2}$/.test(tenure)){toast('Tenure ends: choose a date');return;}
+  var data={name:name,memberGoal:goal,inductionTarget:ind,supportStartMonth:+val('rsStart')||0,tenureEnd:tenure,editLockWeeks:lock};
+  var body={};body[area]=data;
+  var btn=document.getElementById('rsSave');if(btn)btn.disabled=true;
+  try{await db.collection('meta').doc('config').set({regionSettings:body},{merge:true});}
+  catch(e){toast('Region settings NOT saved: '+e.message,6000);return;}
+  finally{if(btn)btn.disabled=false;}
+  var next=Object.assign({},S.regionSettings||{});next[area]=Object.assign({},regionSettings(area),data);S.regionSettings=next;
+  renderAreaSwitch();
+  toast(name+' settings saved');
 }
 function stMemberModal(){
   var groups=[['Region leadership',[['ed','Executive Director'],['ad','Area Director'],['srdc','Senior Director'],['viewer','Viewer']]],
@@ -7382,7 +7487,7 @@ function renderPlanningTab(){
   var el=document.getElementById('tab-planning'); if(!el)return;
   var visChapters=visibleChapters();
   var today=new Date(todayISO()+'T00:00:00');
-  var tenureEnd=new Date('2026-09-30');
+  var tenureEndIso=tenureEndFor(targetsArea()),tenureEnd=new Date(tenureEndIso+'T00:00:00');
   var weeksLeft=Math.max(0,Math.ceil((tenureEnd-today)/(7*24*60*60*1000)));
   var monthsLeft=Math.max(0,Math.ceil((tenureEnd-today)/(30*24*60*60*1000)));
   var chapterData=visChapters.map(function(ch){
@@ -7414,7 +7519,7 @@ function renderPlanningTab(){
   });
   var h='<div class="card" style="background:var(--navy);color:#fff;margin-bottom:14px;">';
   h+='<div style="display:flex;justify-content:space-between;align-items:center;">';
-  h+='<div><div style="font-size:18px;font-weight:900;">Tenure Planning - Apr to Sep 2026</div>';
+  h+='<div><div style="font-size:18px;font-weight:900;">Tenure Planning - to '+esc(fmtD(tenureEndIso))+'</div>';
   h+='<div style="font-size:12px;opacity:.5;margin-top:3px;">'+weeksLeft+' weeks remaining - '+monthsLeft+' months to target</div></div>';
   h+='<div style="text-align:right;"><div style="font-size:28px;font-weight:900;">'+chapterData.reduce(function(s,c){return s+c.current;},0)+'</div><div style="font-size:10px;opacity:.4;">TOTAL MEMBERS</div></div>';
   h+='</div></div>';
@@ -9764,7 +9869,7 @@ const ACTIVITY_LOG_LABELS={
   weekly_entry_saved:'Weekly Entry Saved',weekly_entry_deleted:'Weekly Entry Deleted',quick_update:'Quick Update (Call Mode)',
   fee_compliance_toggled:'Fee Compliance Toggled',tlr_report_uploaded:'TLR Report Uploaded',dues_report_uploaded:'Dues Report Uploaded',
   length_of_membership_uploaded:'Length of Membership Uploaded',member_saved:'Member Saved',member_deleted:'Member Deleted',
-  chapter_saved:'Chapter Saved',sr_pin_changed:'BNI Office PIN Reset',sr_call_day_changed:'Team Call Day Changed',branding_updated:'Branding Updated',
+  chapter_saved:'Chapter Saved',region_settings_saved:'Region Settings Saved',sr_pin_changed:'BNI Office PIN Reset',sr_call_day_changed:'Team Call Day Changed',branding_updated:'Branding Updated',
   monthly_target_saved:'Monthly Target Saved',pipeline_stage_changed:'Pipeline Stage Changed',pipeline_contact_deleted:'Pipeline Contact Removed',
   miyagi_checkpoint_toggled:'Miyagi Checkpoint Toggled',miyagi_checkin_submitted:'Miyagi Check-in Submitted',
   miyagi_members_added:'Miyagi Members Added (Length of Membership)',
@@ -9791,6 +9896,7 @@ function activityDetailSummary(a){
   if(d.month)parts.push(d.month);
   if(d.target!==undefined)parts.push('target: '+d.target);
   if(d.region)parts.push(d.region);
+  if(d.fields)parts.push(d.fields);
   if(d.day)parts.push(d.day);
   if(d.value!==undefined)parts.push('value: '+d.value);
   if(d.memberCount!==undefined)parts.push(d.memberCount+' members');
