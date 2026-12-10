@@ -453,8 +453,22 @@ const ACCOUNT_LOCK_STEPS = [[5, 15], [10, 60], [15, 240]];
 const ACCOUNT_TOTAL_LOCK_STEPS = [[25, 30], [50, 120], [100, 240]];
 // One office network can carry many people's honest typos, so the IP limit is looser.
 const IP_LOCK_STEPS = [[30, 30], [60, 240]];
-// New PINs (the issued ones are 6 random digits); existing shorter PINs still sign in.
-const MIN_PIN_LENGTH = 6;
+// New PINs: 6 to 8 digits and not an easy guess. Existing shorter PINs still sign in.
+const COMMON_PINS = new Set(["112233", "121212", "123123", "123321", "147258", "159753", "102030", "010203", "101010", "202020", "456789", "789456", "696969", "112211", "11223344", "12341234"]);
+export function pinProblem(pin) {
+  const p = String(pin ?? "");
+  if (!/^\d{6,8}$/.test(p)) return "A PIN must be 6 to 8 digits";
+  if (/^(\d)\1+$/.test(p)) return "Choose a harder PIN - not one digit repeated";
+  const steps = [...p].slice(1).map((d, i) => (Number(d) - Number(p[i]) + 10) % 10);
+  if (steps.every(s => s === 1) || steps.every(s => s === 9)) return "Choose a harder PIN - not a run like 123456";
+  if (/^(\d\d)\1+$/.test(p) || /^(\d\d\d)\1+$/.test(p) || /^(\d{4})\1$/.test(p)) return "Choose a harder PIN - not a repeated pattern like 121212";
+  if (COMMON_PINS.has(p)) return "Choose a harder PIN - that one is too common";
+  return "";
+}
+function assertGoodPin(pin) {
+  const problem = pinProblem(pin);
+  if (problem) throw badRequest(problem);
+}
 
 function throttleRef(key) {
   return getDb().collection("loginThrottle").doc(key.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120));
@@ -486,13 +500,14 @@ function assertNotLocked(state, who) {
   }
 }
 
-async function recordFailure(key, state, steps) {
+async function recordFailure(key, state, steps, accountId = null) {
   if (!key) return;
   const now = Date.now();
   const fresh = state && now - Date.parse(state.firstFailureAt || 0) < LOGIN_FAILURE_WINDOW_MS;
   const failures = fresh ? (state.failures || 0) + 1 : 1;
   const minutes = lockMinutes(failures, steps);
   await throttleRef(key).set({
+    ...(accountId ? { accountId } : {}),
     failures,
     firstFailureAt: fresh ? state.firstFailureAt : new Date(now).toISOString(),
     lastFailureAt: new Date(now).toISOString(),
@@ -519,8 +534,8 @@ async function login(body, ip) {
   const wrongPin = async accountExists => {
     await Promise.all([
       recordFailure(ipKey, ipState, IP_LOCK_STEPS),
-      accountExists ? recordFailure(accountKey, accountState, ACCOUNT_LOCK_STEPS) : null,
-      accountExists ? recordFailure(totalKey, totalState, ACCOUNT_TOTAL_LOCK_STEPS) : null
+      accountExists ? recordFailure(accountKey, accountState, ACCOUNT_LOCK_STEPS, memberId) : null,
+      accountExists ? recordFailure(totalKey, totalState, ACCOUNT_TOTAL_LOCK_STEPS, memberId) : null
     ]);
     throw httpError(401, "Incorrect PIN");
   };
@@ -549,9 +564,45 @@ async function login(body, ip) {
   const doc = await getDb().collection("members").doc(memberId).get();
   if (!doc.exists || !(await pinMatches(doc.data(), pin))) await wrongPin(doc.exists);
   await clearAccount();
+  if (doc.data().active === false) throw httpError(403, "This account is switched off - ask your Area Director");
 
   const user = publicUser(doc.id, doc.data());
-  return ok({ token: signSession(user), user });
+  // A new account, or one whose PIN a leader reset, must choose its own PIN first.
+  return ok({ token: signSession(user), user, mustChangePin: Boolean(doc.data().mustChangePin) });
+}
+
+async function changeOwnPin(user, body) {
+  const current = String(body?.currentPin ?? ""), next = String(body?.newPin ?? "");
+  const lockKey = `chg_${user.id}`;
+  const lockState = await readThrottle(lockKey);
+  assertNotLocked(lockState, "for this account");
+  assertGoodPin(next);
+  if (next === current) throw badRequest("Choose a PIN different from your current one");
+  const changedAt = new Date().toISOString();
+  let fresh;
+  if (user.id === SR_LOGIN_ID) {
+    if (!(await srPinMatches(current))) { await recordFailure(lockKey, lockState, ACCOUNT_LOCK_STEPS); throw httpError(401, "Your current PIN is not right"); }
+    await setMetaDoc("config", { srPinHash: await bcrypt.hash(next, 12), srPin: null, srPinChangedAt: changedAt }, true);
+    fresh = { id: SR_LOGIN_ID, name: "BNI Office Account", role: "ad", chapter: null, chapters: [] };
+  } else {
+    const ref = getDb().collection("members").doc(user.id);
+    const doc = await ref.get();
+    if (!doc.exists) throw httpError(401, "This account no longer exists");
+    if (!(await pinMatches(doc.data(), current))) { await recordFailure(lockKey, lockState, ACCOUNT_LOCK_STEPS); throw httpError(401, "Your current PIN is not right"); }
+    await ref.set({ pinHash: await bcrypt.hash(next, 12), pinChangedAt: changedAt, mustChangePin: false }, { merge: true });
+    invalidateSnapshotCache("members");
+    fresh = publicUser(doc.id, doc.data());
+  }
+  if (lockState) await throttleRef(lockKey).delete();
+  await writeActivity(user, "pin_changed", {});
+  return ok({ token: signSession(fresh), user: fresh });
+}
+
+// Unlocks an account after a leader resets its PIN: every wrong-PIN record of the account.
+async function clearAccountLocks(memberId) {
+  const db = getDb().collection("loginThrottle");
+  const refs = [throttleRef(`acct_${memberId}`), ...(await db.where("accountId", "==", memberId).get()).docs.map(d => d.ref)];
+  await Promise.all(refs.map(ref => ref.delete()));
 }
 
 // Unauthenticated: the login screen needs names to populate its dropdown. Returns
@@ -575,7 +626,7 @@ async function loginDirectory() {
   const chapterCount = {};
   chapters.forEach(c => { if (c.name) chapterCount[areaOf(c)] = (chapterCount[areaOf(c)] || 0) + 1; });
   return ok({
-    members: members.map(member => ({ id: member.id, ...loginDirectoryMember(member), areas: areasOf(member) })),
+    members: members.filter(member => member.active !== false).map(member => ({ id: member.id, ...loginDirectoryMember(member), areas: areasOf(member) })),
     regions: AREAS.filter(a => chapterCount[a.id]).map(a => ({ id: a.id, label: regionLabel(cfg, a.id), chapters: chapterCount[a.id] }))
   });
 }
@@ -647,7 +698,9 @@ async function refreshSessionUser(user) {
   }
   const member = await currentMember(user.id);
   if (!member) throw httpError(401, "This account no longer exists");
+  if (member.active === false) throw httpError(401, "This account was switched off");
   if (changedAfterSignIn(member.pinChangedAt)) throw httpError(401, "Your PIN was changed - please sign in again");
+  user.mustChangePin = Boolean(member.mustChangePin);
   user.role = member.role;
   user.chapter = member.chapter || null;
   user.chapters = member.chapters || [];
@@ -676,6 +729,12 @@ export async function routeApi({ method, segments, body, authorization, query, i
 
   if (first === "auth" && second === "me" && method === "GET") return ok({ user });
 
+  // Everyone changes their own PIN with their current one. The answer carries a new
+  // session: the change ends every other session of the account.
+  if (first === "auth" && second === "change-pin" && method === "POST") return changeOwnPin(user, body);
+  // A new account, or one whose PIN was reset, can do nothing else until it chooses a PIN.
+  if (user.mustChangePin) throw httpError(403, "Choose your own PIN first");
+
   if (first === "auth" && second === "sr-pin" && method === "PUT") {
     // The BNI Office login PIN (the master account credential) may be reset ONLY by the
     // Executive Director - not by an Area Director, Senior Director, or DC. In turn the
@@ -683,7 +742,7 @@ export async function routeApi({ method, segments, body, authorization, query, i
     // so the two top-level accounts hold each other's reset and neither resets itself.
     if (user?.role !== "ed") throw forbidden("Only the Executive Director can reset the BNI Office PIN");
     const pin = String(body?.pin || "");
-    if (pin.length < MIN_PIN_LENGTH) throw badRequest(`PIN must be at least ${MIN_PIN_LENGTH} digits`);
+    assertGoodPin(pin);
     await setMetaDoc("config", { srPinHash: await bcrypt.hash(pin, 12), srPin: null, srPinChangedAt: new Date().toISOString() }, true);
     await writeActivity(user, "sr_pin_changed", {});
     return ok({ ok: true });
@@ -779,9 +838,33 @@ export async function routeApi({ method, segments, body, authorization, query, i
     return ok({ contacts: members.map(m => ({ id: m.id, name: m.name || "", role: m.role || "", chapter: m.chapter || "", chapters: m.chapters || [], phone: m.phone || m.contact || "" })) });
   }
 
+  // Settings > Reset PIN: a temporary PIN the person must replace at their next sign-in.
+  // It ends their sessions and unlocks the account if wrong PINs locked it.
+  if (first === "members" && second && third === "reset-pin" && method === "POST") {
+    assertAdmin(user);
+    if (second === user.id) throw badRequest("Use Change PIN for your own account");
+    const ref = getDb().collection("members").doc(second);
+    const existing = await ref.get();
+    if (!existing.exists) throw notFound("Member not found");
+    const target = existing.data();
+    assertCanManageSecondSa(user, [target.role]);
+    assertCanManageMember(user, [target.role], memberChapters(target), target.role === "ad" ? [areaOf(target)] : []);
+    if (target.role === "ed" && user?.id !== SR_LOGIN_ID) throw forbidden("Only the BNI Office account can set or reset the Executive Director PIN");
+    const pin = String(body?.pin ?? "");
+    assertGoodPin(pin);
+    await ref.set({ pinHash: await bcrypt.hash(pin, 12), pinChangedAt: new Date().toISOString(), mustChangePin: true }, { merge: true });
+    await clearAccountLocks(second);
+    invalidateSnapshotCache("members");
+    await writeActivity(user, "pin_reset", { memberName: target.name || "", memberId: second });
+    return ok({ ok: true });
+  }
+
   if (first === "members" && method === "POST") {
     assertAdmin(user);
-    const { id, pin, pinHash: _rejectedHash, ...member } = body || {};
+    // pinChangedAt / mustChangePin are set here only, never sent by the browser.
+    const { id, pin, pinHash: _rejectedHash, pinChangedAt: _rejectedChangedAt, mustChangePin: _rejectedMust, ...member } = body || {};
+    if (member.active !== undefined && typeof member.active !== "boolean") throw badRequest("active must be true or false");
+    if (member.active === false && id && id === user.id) throw badRequest("You cannot switch off your own account");
     const isSaLogin = member.role === "sa1" || member.role === "sa2";
     if (!member.name && !isSaLogin) throw badRequest("Member name is required");
     if (member.role === "cd") member.role = "dc";
@@ -820,10 +903,12 @@ export async function routeApi({ method, segments, body, authorization, query, i
       }
     }
     // Credentials are hashed here and only here; a plaintext `pin` never reaches Firestore.
+    // A PIN set by someone else is a starting PIN: the person chooses their own at sign-in.
     if (pin) {
-      if (String(pin).length < MIN_PIN_LENGTH) throw badRequest(`PIN must be at least ${MIN_PIN_LENGTH} digits`);
+      assertGoodPin(String(pin));
       member.pinHash = await bcrypt.hash(String(pin), 12);
       member.pinChangedAt = new Date().toISOString();
+      member.mustChangePin = id !== user.id;
     }
     const docId = id || `m${Date.now()}`;
     await getDb().collection("members").doc(docId).set(member, { merge: Boolean(id) });
@@ -838,6 +923,7 @@ export async function routeApi({ method, segments, body, authorization, query, i
 
   if (first === "members" && second && method === "DELETE") {
     assertAdmin(user);
+    if (second === user.id) throw badRequest("You cannot remove your own account");
     const existing = await getDb().collection("members").doc(second).get();
     if (!existing.exists) throw notFound("Member not found");
     assertCanManageSecondSa(user, [existing.data().role]);

@@ -28,7 +28,8 @@ test("members: Executive Director accounts - only the ED or BNI Office; ED PIN o
   assert.equal((await save(users.ad, { id: "ed-1", name: "Esha Director", role: "ed" })).status, 403);
   assert.equal((await call(users.ad, "DELETE", "members/ed-1")).status, 403);
   assert.equal((await save(users.ed, { id: "ed-1", name: "Esha Director", role: "ed", pin: "777777" })).status, 403, "ED cannot reset own PIN");
-  assert.equal((await save(users.office, { id: "ed-1", name: "Esha Director", role: "ed", pin: "777777" })).status, 201);
+  assert.equal((await save(users.office, { id: "ed-1", name: "Esha Director", role: "ed", pin: "777777" })).status, 400, "not an easy PIN");
+  assert.equal((await save(users.office, { id: "ed-1", name: "Esha Director", role: "ed", pin: "729461" })).status, 201);
   assert.equal((await save(users.ad, { id: "dc-alpha", name: "Dev Alpha", role: "ed", pin: "777777" })).status, 403, "no role-swap bypass");
 });
 

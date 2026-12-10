@@ -113,9 +113,10 @@ test("BNI Office PIN can be reset only by the Executive Director", async () => {
     assert.equal((await call(u, "PUT", "auth/sr-pin", { pin: "555555" })).status, 403);
   }
   assert.equal((await call(users.ed, "PUT", "auth/sr-pin", { pin: "12" })).status, 400);
-  assert.equal((await call(users.ed, "PUT", "auth/sr-pin", { pin: "12345" })).status, 400, "new PINs are 6 digits");
-  assert.equal((await call(users.ed, "PUT", "auth/sr-pin", { pin: "555555" })).status, 200);
-  assert.equal((await login("__srdc__", "555555")).status, 200);
+  assert.equal((await call(users.ed, "PUT", "auth/sr-pin", { pin: "12345" })).status, 400, "new PINs are 6 to 8 digits");
+  assert.equal((await call(users.ed, "PUT", "auth/sr-pin", { pin: "555555" })).status, 400, "not an easy one");
+  assert.equal((await call(users.ed, "PUT", "auth/sr-pin", { pin: "583014" })).status, 200);
+  assert.equal((await login("__srdc__", "583014")).status, 200);
   assert.equal((await login("__srdc__", OFFICE_PIN)).status, 401);
   assert.ok(fake.read("meta", "config").srPinChangedAt);
 });

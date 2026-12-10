@@ -16,7 +16,11 @@ const PUBLIC_MEMBER_FIELDS = [
   // The region an Area Director account runs (see scope.js areaOf).
   "area",
   // When the PIN was last set: sessions signed before it are ended (see routeApi).
-  "pinChangedAt"
+  "pinChangedAt",
+  // Settings > Accounts: a switched-off account (false) cannot sign in; a new or reset
+  // account must choose its own PIN at its next sign-in.
+  "active",
+  "mustChangePin"
 ];
 
 // The subset the pre-login dropdown needs (it groups by role and labels by chapter).

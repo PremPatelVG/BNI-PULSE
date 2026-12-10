@@ -74,9 +74,9 @@ test("a Director of two chapters is chosen with chapter chips, and editing ticks
   await page.run(`editMember('srdc-1');`);
   assert.equal(page.el("mRole").value, "srdc");
   assert.equal(page.el("memberFormTitle").textContent, "Edit Sameer Senior");
-  assert.equal(page.el("mPin").placeholder, "Leave blank to keep");
+  assert.equal(page.el("mActive").checked, true, "editing shows the Active tick (a PIN changes with Reset PIN)");
   await page.run(`cancelMemberForm();showMemberForm();`);
   assert.equal(page.el("memberFormTitle").textContent, "Add person");
   assert.equal(page.el("mRole").value, "dc");
-  assert.equal(page.el("mPin").placeholder, "6 digits");
+  assert.equal(page.el("mPin").placeholder, "6 to 8 digits", "a new account gets a starting PIN");
 });

@@ -59,9 +59,9 @@ assert(/Complete<\/span>/.test(html), "Renewals marked done renders Complete bad
 assert(/AREA_DIRECTOR_SUPPORT_YEAR_TARGET=696/.test(html), "Support scorecard yearly target is 696");
 assert(/AREA_DIRECTOR_SUPPORT_QUARTER_TARGET=174/.test(html), "Support scorecard quarterly target is 174");
 assert(/\{id:'planning',label:'Planning'\}/.test(html), "AD dashboard includes Planning tab");
-assert(/showMemberPasswordConfirmation\(data,pin,!id\)/.test(html), "Member password changes show detailed confirmation");
+assert(/showMemberPasswordConfirmation\(data,pin,true\)/.test(html), "New accounts show a detailed confirmation with the starting PIN");
 assert(/New password\/PIN: '\+pin/.test(html), "Password confirmation includes the new password");
-assert(/toast\(msg,10000\)/.test(html), "Password confirmation stays visible for 10 seconds");
+assert(/toast\(msg,12000\)/.test(html), "The starting-PIN confirmation stays visible for 12 seconds");
 assert(/apiFetch\('\/auth\/login'/.test(html), "Login uses API PIN verification");
 
 // Security invariants. These previously regressed silently, so they are asserted.

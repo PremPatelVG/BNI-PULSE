@@ -414,6 +414,18 @@ input:focus,select:focus,textarea:focus,.ms-btn:focus{border-color:var(--red);bo
 .st-cdrow select,.st-cdrow input{flex:1;}
 .st-cdl{min-width:110px;font-weight:700;font-size:13px;}
 .st-rgrid{gap:16px 18px;}
+.st-off{opacity:.55;}
+.st-off .st-act{opacity:1;}
+.st-offtag{flex:none;font-size:10px;font-weight:700;color:#6B7280;background:#E5E7EB;border-radius:5px;padding:2px 6px;}
+.st-warnt{color:#92400E;font-weight:600;}
+.st-check{display:flex;gap:9px;align-items:flex-start;font-size:13px;font-weight:400;color:var(--text);text-transform:none;letter-spacing:0;cursor:pointer;line-height:1.45;}
+.st-check input{width:17px;height:17px;margin-top:2px;flex:none;accent-color:var(--red);}
+.umenu-wrap{position:relative;}
+button.uchip{color:#fff;font:inherit;font-size:11px;font-weight:600;}
+.umenu{position:absolute;right:0;top:calc(100% + 6px);background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:var(--sh-lg);padding:6px;min-width:170px;z-index:260;}
+.umenu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:8px;font:inherit;font-size:13px;font-weight:600;color:var(--text);cursor:pointer;}
+.umenu button:hover{background:#F3F4F7;}
+.in-steps{margin:0;padding-left:20px;font-size:14px;line-height:1.7;}
 .st-fh{margin-top:3px;line-height:1.4;}
 body.st-modal-open{overflow:hidden;}
 .st-modal{position:fixed;inset:0;background:rgba(17,18,24,.55);z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;}
@@ -526,7 +538,12 @@ body.st-modal-open{overflow:hidden;}
       <div id="areaSwitch" style="display:none;"></div>
       <div class="sync-pill"><div class="sdot" id="syncDot"></div><span id="syncTxt">Live</span></div>
       <button class="btn btn-sm btn-navy" id="dcViewBtn" style="display:none;margin-right:8px;" onclick="toggleDcView()"></button>
-      <div class="uchip" id="userChip" onclick="logout()"></div>
+      <div class="umenu-wrap"><button type="button" class="uchip" id="userChip" onclick="toggleUserMenu(event)" aria-haspopup="menu" aria-expanded="false"></button>
+        <div class="umenu hidden" id="userMenu" role="menu">
+          <button type="button" role="menuitem" onclick="closeUserMenu();openChangePin(false)">Change PIN</button>
+          <button type="button" role="menuitem" id="umInstall" onclick="closeUserMenu();openInstallHelp()">Install app</button>
+          <button type="button" role="menuitem" onclick="closeUserMenu();logout()">Sign out</button>
+        </div></div>
     </div>
   </div>
   <div class="nav" id="navBar"></div>
@@ -2628,6 +2645,7 @@ async function signInAs(memberId,pin,o){
       if(!payload||!payload.user||!payload.token){o.fail();return;}
       setAuthToken(payload.token);
       m=payload.user;
+      m.mustChangePin=!!payload.mustChangePin;
     }catch(e){
       console.warn('Login failed:',e);
       // A wrong password comes back as 401 (which the request layer words as an expired
@@ -2643,6 +2661,8 @@ async function signInAs(memberId,pin,o){
   document.getElementById('loginPin').value='';
   document.getElementById('loginErr').classList.add('hidden');
   closeQuickLogin();
+  // A new account, or one whose PIN a leader reset, chooses its own PIN before anything else.
+  if(m.mustChangePin){openChangePin(true);return;}
   startApp();
 }
 function showLoginErr(detail){
@@ -2669,6 +2689,77 @@ function logout(){
   var ln=document.getElementById('loginName');if(ln){ln.value='';ln.disabled=true;ln.innerHTML='<option value="">-- Select role first --</option>';}
 }
 
+// PIN rules for every new PIN (the server checks the same): 6 to 8 digits and not an
+// easy guess - one digit repeated, a run like 123456, a pattern like 121212.
+var COMMON_PINS=['112233','121212','123123','123321','147258','159753','102030','010203','101010','202020','456789','789456','696969','112211','11223344','12341234'];
+function pinProblem(pin){
+  var p=String(pin==null?'':pin);
+  if(!/^\d{6,8}$/.test(p))return'A PIN must be 6 to 8 digits';
+  if(/^(\d)\1+$/.test(p))return'Choose a harder PIN - not one digit repeated';
+  var steps=p.split('').slice(1).map(function(d,i){return(+d-(+p[i])+10)%10;});
+  if(steps.every(function(x){return x===1;})||steps.every(function(x){return x===9;}))return'Choose a harder PIN - not a run like 123456';
+  if(/^(\d\d)\1+$/.test(p)||/^(\d\d\d)\1+$/.test(p)||/^(\d{4})\1$/.test(p))return'Choose a harder PIN - not a repeated pattern like 121212';
+  if(COMMON_PINS.indexOf(p)>=0)return'Choose a harder PIN - that one is too common';
+  return'';
+}
+// The account menu (the name at the top right): Change PIN, Install app, Sign out.
+function toggleUserMenu(e){if(e)e.stopPropagation();var m=document.getElementById('userMenu');if(!m)return;var open=m.classList.contains('hidden');m.classList.toggle('hidden',!open);document.getElementById('userChip')?.setAttribute('aria-expanded',open?'true':'false');}
+function closeUserMenu(){document.getElementById('userMenu')?.classList.add('hidden');document.getElementById('userChip')?.setAttribute('aria-expanded','false');}
+document.addEventListener('click',function(e){var w=e.target&&e.target.closest&&e.target.closest('.umenu-wrap');if(!w)closeUserMenu();});
+// Change PIN: the current PIN and a new one twice. forced = first sign-in after a leader
+// set the PIN; the person cannot go on until they choose their own.
+var PIN_CHANGE_FORCED=false;
+function openChangePin(forced){
+  PIN_CHANGE_FORCED=!!forced;
+  var old=document.getElementById('pinChangeModal');if(old)old.remove();
+  var w=document.createElement('div');w.id='pinChangeModal';w.className='st-modal';
+  w.innerHTML='<div class="st-dialog" role="dialog" aria-modal="true" aria-labelledby="pcTitle" style="max-width:420px;">'
+    +'<div class="st-dh"><div><div class="st-dt" id="pcTitle">'+(forced?'Choose your own PIN':'Change PIN')+'</div><div class="st-ds">'+(forced?'Your PIN was set by a leader. Choose your own to continue.':'You will stay signed in here; other devices are signed out.')+'</div></div>'
+    +(forced?'':'<button type="button" class="st-ib" onclick="closeChangePin()" aria-label="Close">'+ST_ICO.close+'</button>')+'</div>'
+    +'<div class="st-db"><div class="fg"><label for="pcCurrent">'+(forced?'PIN you were given':'Current PIN')+'</label><input type="password" id="pcCurrent" maxlength="12" inputmode="numeric" autocomplete="current-password"></div>'
+    +'<div class="fg" style="margin-top:12px;"><label for="pcNew">New PIN</label><input type="password" id="pcNew" maxlength="8" inputmode="numeric" autocomplete="new-password"></div>'
+    +'<div class="fg" style="margin-top:12px;"><label for="pcNew2">New PIN again</label><input type="password" id="pcNew2" maxlength="8" inputmode="numeric" autocomplete="new-password" onkeydown="if(event.key===\'Enter\')saveOwnPin()"></div>'
+    +'<div class="tm" style="margin-top:8px;">6 to 8 digits, not an easy guess (no repeats like 121212, no runs like 123456).</div><div class="err-msg hidden" id="pcErr" style="text-align:left;"></div></div>'
+    +'<div class="st-df">'+(forced?'<button type="button" class="btn btn-secondary" onclick="closeChangePin();logout()">Sign out</button>':'<button type="button" class="btn btn-secondary" onclick="closeChangePin()">Cancel</button>')
+    +'<button type="button" class="btn btn-primary" id="pcSave" onclick="saveOwnPin()">'+(forced?'Save and continue':'Change PIN')+'</button></div></div>';
+  document.body.appendChild(w);
+  setTimeout(function(){document.getElementById('pcCurrent')?.focus();},30);
+}
+function closeChangePin(){var w=document.getElementById('pinChangeModal');if(w)w.remove();PIN_CHANGE_FORCED=false;}
+async function saveOwnPin(){
+  var cur=document.getElementById('pcCurrent')?.value||'',nw=document.getElementById('pcNew')?.value||'',nw2=document.getElementById('pcNew2')?.value||'';
+  var err=document.getElementById('pcErr'),say=function(t){if(err){err.textContent=t;err.classList.remove('hidden');}else toast(t);};
+  if(!cur){say('Enter your current PIN.');return;}
+  var problem=pinProblem(nw);if(problem){say(problem);return;}
+  if(nw!==nw2){say('The two new PINs are not the same.');return;}
+  if(nw===cur){say('Choose a PIN different from your current one.');return;}
+  var btn=document.getElementById('pcSave');if(btn)btn.disabled=true;
+  try{
+    var res=await apiFetch('/auth/change-pin',{method:'POST',body:{currentPin:cur,newPin:nw}});
+    if(res&&res.token)setAuthToken(res.token);
+  }catch(e){if(btn)btn.disabled=false;say(e.status===401||/not right/i.test(e.message||'')?'Your current PIN is not right.':(e.message||'PIN NOT changed'));return;}
+  var forced=PIN_CHANGE_FORCED;
+  closeChangePin();
+  toast('Your PIN is changed.');
+  if(forced)startApp();
+}
+// Install the tracker as an app (home screen / desktop).
+var INSTALL_PROMPT=null;
+window.addEventListener&&window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();INSTALL_PROMPT=e;});
+function openInstallHelp(){
+  var old=document.getElementById('installModal');if(old)old.remove();
+  var ua=(navigator.userAgent||'').toLowerCase(),ios=/iphone|ipad|ipod/.test(ua),android=/android/.test(ua);
+  var steps=ios?['Open this page in Safari.','Tap the Share button (the square with an arrow).','Tap "Add to Home Screen", then "Add".']
+    :android?['Open this page in Chrome.','Tap the menu (three dots) at the top right.','Tap "Install app" or "Add to Home screen".']
+    :['Open this page in Chrome or Edge.','Click the install icon at the right end of the address bar (or the menu, then "Install").','Confirm with "Install".'];
+  var w=document.createElement('div');w.id='installModal';w.className='st-modal';w.setAttribute('onclick','if(event.target===this)this.remove()');
+  w.innerHTML='<div class="st-dialog" role="dialog" aria-modal="true" aria-labelledby="inTitle" style="max-width:440px;"><div class="st-dh"><div><div class="st-dt" id="inTitle">Install the tracker</div><div class="st-ds">Open it like an app from your '+(ios||android?'home screen':'computer')+'.</div></div><button type="button" class="st-ib" onclick="document.getElementById(\'installModal\').remove()" aria-label="Close">'+ST_ICO.close+'</button></div>'
+    +'<div class="st-db"><ol class="in-steps">'+steps.map(function(s){return'<li>'+esc(s)+'</li>';}).join('')+'</ol></div>'
+    +'<div class="st-df">'+(INSTALL_PROMPT?'<button type="button" class="btn btn-primary" onclick="installNow()">Install now</button>':'')+'<button type="button" class="btn btn-secondary" onclick="document.getElementById(\'installModal\').remove()">Close</button></div></div>';
+  document.body.appendChild(w);
+}
+async function installNow(){if(!INSTALL_PROMPT)return;INSTALL_PROMPT.prompt();try{await INSTALL_PROMPT.userChoice;}catch(e){}INSTALL_PROMPT=null;document.getElementById('installModal')?.remove();}
+
 // START APP ──
 function startApp(){
   hide('loginScreen');show('app');
@@ -2684,7 +2775,7 @@ function startApp(){
   const isSd=['ad','ed','srdc'].includes(role);
   const isViewer=role==='viewer';
   const isDC=['cd','dc','sa1','sa2'].includes(role);
-  document.getElementById('userChip').textContent=(isSd?'* ':'')+S.user.name+' - Logout';
+  document.getElementById('userChip').textContent=(isSd?'* ':'')+S.user.name+' \u25BE';
   ensureUserChapterScope();
   // Set active chapter for DC
   if(isDC) S.dcActiveChapter=S.user.chapters?.[0]||S.user.chapter;
@@ -2914,7 +3005,9 @@ function buildNav(){
 
 function subAll(){
   const u1=db.collection('chapters').orderBy('order').onSnapshot(s=>{S.chapters=s.docs.map(d=>({id:d.id,...d.data()}));ensureUserChapterScope();popSelects();refresh();});
-  const u2=db.collection('members').onSnapshot(s=>{S.members=s.docs.map(d=>({id:d.id,...d.data()}));ensureUserChapterScope();popSelects();if(S.tab==='settings')renderSettings();});
+  // Switched-off accounts (active:false) are listed in Settings only; everywhere else
+  // works from the active ones.
+  const u2=db.collection('members').onSnapshot(s=>{S.allMembers=s.docs.map(d=>({id:d.id,...d.data()}));S.members=S.allMembers.filter(m=>m.active!==false);ensureUserChapterScope();popSelects();if(S.tab==='settings')renderSettings();});
   const u3=db.collection('weeklyData').orderBy('date','desc').onSnapshot(s=>{S.weeklyData=s.docs.map(d=>({id:d.id,...d.data()}));refresh();});
   const u4=db.collection('meta').doc('dues').onSnapshot(d=>{if(d.exists){S.duesData=d.data().members||[];if(S.tab==='renewals')renderRenewals();if(S.tab==='retention')renderAreaDirectorRetentionTab();}});
   const u5=db.collection('meta').doc('tlr').onSnapshot(async d=>{
@@ -6666,13 +6759,15 @@ var ST_ICO={
   plus:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   phone:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2Z"/></svg>',
   lock:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
-  close:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+  close:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  key:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 5l2.5 2.5M14.5 7.5 17 10"/></svg>'
 };
 // Region settings are for Area Directors (their own region), the ED and the BNI Office.
 function stSections(){
   return(isAreaDirector()?[{id:'region',label:'Region'}]:[]).concat([{id:'people',label:'People & logins'},{id:'chapters',label:'Chapters'},{id:'general',label:'General'}]);
 }
 var ST_RANK={ed:0,ad:1,srdc:2,viewer:3,dc:4,cd:4,sa1:5,sa2:6};
+function stOff(m){return m&&m.active===false;}
 function settingsSection(){
   var ST_SECTIONS=stSections();
   if(!ST_SECTIONS.some(function(s){return s.id===S.setSection;})){
@@ -6688,6 +6783,8 @@ function setSettingsSection(id){
     var t=document.getElementById('stTab-'+s.id);if(t)t.setAttribute('aria-selected',s.id===id?'true':'false');
   });
 }
+// Every account, switched-off ones too (Settings lists them; everything else uses S.members).
+function stMembers(){return S.allMembers||S.members;}
 function memberChapterList(m){return((m.chapters&&m.chapters.length)?m.chapters:[m.chapter]).filter(Boolean);}
 // Shorter role names for the people cards.
 function stRole(role){return isChapterDirectorRole(role)?'CD/DC':rl(role);}
@@ -6727,22 +6824,26 @@ function stPersonRow(m,opts){
   else if(chs.length>1)meta.push('Also '+esc(chs.filter(function(c){return c!==opts.chapter;}).join(', ')));
   if(ph)meta.push('<span class="st-ph">'+ST_ICO.phone+esc(ph)+'</span>');
   if(m.reportsTo)meta.push('Reports to '+esc(m.reportsTo));
-  var q=[m.name,rl(m.role),chs.join(' '),ph,m.reportsTo||''].join(' ').toLowerCase();
-  var act='';
+  if(m.mustChangePin&&!stOff(m))meta.push('<span class="st-warnt">Has not chosen own PIN yet</span>');
+  var q=[m.name,rl(m.role),chs.join(' '),ph,m.reportsTo||'',stOff(m)?'switched off inactive':''].join(' ').toLowerCase();
+  var act='',self=m.id===S.user?.id;
+  // Reset PIN: not on your own row (use Change PIN), and the ED's only by the BNI Office.
+  var canReset=!self&&!stOff(m)&&!(m.role==='ed'&&!isBniOffice());
   if(canManageMember(m))act='<div class="st-act"><button type="button" class="st-ib" title="Edit" aria-label="Edit '+esc(m.name)+'" onclick="editMember(this.dataset.id)" data-id="'+esc(m.id)+'">'+ST_ICO.edit+'</button>'
-    +'<button type="button" class="st-ib del" title="Remove" aria-label="Remove '+esc(m.name)+'" onclick="delMember(this.dataset.id)" data-id="'+esc(m.id)+'">'+ST_ICO.del+'</button></div>';
+    +(canReset?'<button type="button" class="st-ib" title="Reset PIN" aria-label="Reset PIN of '+esc(m.name)+'" onclick="openResetPin(this.dataset.id)" data-id="'+esc(m.id)+'">'+ST_ICO.key+'</button>':'')
+    +(self?'':'<button type="button" class="st-ib del" title="Remove" aria-label="Remove '+esc(m.name)+'" onclick="delMember(this.dataset.id)" data-id="'+esc(m.id)+'">'+ST_ICO.del+'</button>')+'</div>';
   // A chapter's second SA login is managed by the BNI Office account only.
   else if(m.role==='sa2')act='<span class="st-lock" title="Only the BNI Office account can change this login">'+ST_ICO.lock+'<span class="st-lockt">Managed by </span>BNI Office</span>';
-  return '<div class="st-person" data-p="'+stKind(m.role)+'" data-q="'+esc(q)+'"><div class="st-av '+roleClass(m.role)+'">'+esc(stInitials(m))+'</div>'
-    +'<div class="st-pmain"><div class="st-pname"><span class="st-nm">'+esc(m.name)+'</span><span class="role-tag '+roleClass(m.role)+'">'+stRole(m.role)+'</span></div>'
+  return '<div class="st-person'+(stOff(m)?' st-off':'')+'" data-p="'+stKind(m.role)+'" data-q="'+esc(q)+'"><div class="st-av '+roleClass(m.role)+'">'+esc(stInitials(m))+'</div>'
+    +'<div class="st-pmain"><div class="st-pname"><span class="st-nm">'+esc(m.name)+'</span><span class="role-tag '+roleClass(m.role)+'">'+stRole(m.role)+'</span>'+(stOff(m)?'<span class="st-offtag">Switched off</span>':'')+'</div>'
     +(meta.length?'<div class="st-pmeta">'+meta.join('<span class="st-dot">&middot;</span>')+'</div>':'')+'</div>'+act+'</div>';
 }
 function stChapterCard(ch,mems){
-  var has=function(f){return mems.some(function(m){return f(m.role);});};
+  var has=function(f){return mems.some(function(m){return !stOff(m)&&f(m.role);});};
   var hasDc=has(isChapterDirectorRole),hasSa=has(function(r){return r==='sa1';});
   var h='<div class="st-card st-chcard" data-card="1" data-ch="'+esc(ch.name)+'"><div class="st-card-h"><div><div class="st-card-name">'+esc(ch.name)+'</div>'
     +'<div class="st-card-meta">'+esc(ch.day||'')+(hasManyAreas()?' &middot; '+esc(areaInfo(areaOf(ch)).label):'')+'</div></div>'
-    +'<span class="st-n">'+mems.length+' login'+(mems.length===1?'':'s')+'</span></div>';
+    +'<span class="st-n">'+mems.filter(function(m){return !stOff(m);}).length+' login'+(mems.filter(function(m){return !stOff(m);}).length===1?'':'s')+'</span></div>';
   h+=mems.length?mems.map(function(m){return stPersonRow(m,{chapter:ch.name});}).join(''):'<div class="st-none">No logins yet</div>';
   var slots=[];
   var slot=function(role,kind,label){return '<button type="button" class="st-add" data-p="'+kind+'" data-ch="'+esc(ch.name)+'" onclick="addMemberFor(\''+role+'\',this.dataset.ch)">'+ST_ICO.plus+label+'</button>';};
@@ -6760,12 +6861,12 @@ function renderSettings(){
   var byRank=function(a,b){return(ST_RANK[a.role]||9)-(ST_RANK[b.role]||9)||String(a.name).localeCompare(String(b.name));};
   // A chapter's logins - a Director of two chapters is listed under both.
   var byChap={},people={};
-  S.members.forEach(function(m){
+  stMembers().forEach(function(m){
     if(['ad','ed','srdc','viewer'].includes(m.role))return;
     memberChapterList(m).forEach(function(ch){if(scopeNames.indexOf(ch)<0)return;(byChap[ch]=byChap[ch]||[]).push(m);people[m.id]=1;});
   });
   Object.keys(byChap).forEach(function(k){byChap[k].sort(byRank);});
-  var regional=S.members.filter(function(m){return ['ad','ed','srdc','viewer'].includes(m.role)&&(isAreaDirector()||isViewer()||m.id===S.user?.id||m.name===S.user?.reportsTo);});
+  var regional=stMembers().filter(function(m){return ['ad','ed','srdc','viewer'].includes(m.role)&&(isAreaDirector()||isViewer()||m.id===S.user?.id||m.name===S.user?.reportsTo);});
   // With one region on screen, the other region's Area Director and Senior Directors are left out.
   if(areaView()!=='all'){var _vis=visibleChapterNames();regional=regional.filter(function(m){if(m.role==='ad')return areaOf(m)===areaView();if(m.role==='srdc'){var mc=(m.chapters||[m.chapter]).filter(Boolean);return!mc.length||mc.some(function(c){return _vis.indexOf(c)>=0;});}return true;});}
   regional.sort(byRank);regional.forEach(function(m){people[m.id]=1;});
@@ -6819,7 +6920,7 @@ function renderSettings(){
   if(isExecutiveDirector()){
     h+='<div class="st-card st-pad"><div class="st-ct">BNI Office login PIN</div>';
     h+='<div class="st-cd">Only the Executive Director can reset the BNI Office master login PIN.</div>';
-    h+='<div class="st-cdrow"><input type="password" id="newSrPin" placeholder="New 6-digit PIN" maxlength="6" inputmode="numeric" autocomplete="new-password"><button class="btn btn-navy btn-sm" onclick="changeSrPin()">Update</button></div></div>';
+    h+='<div class="st-cdrow"><input type="password" id="newSrPin" placeholder="New PIN (6 to 8 digits)" maxlength="8" inputmode="numeric" autocomplete="new-password"><button class="btn btn-navy btn-sm" onclick="changeSrPin()">Update</button></div></div>';
   }
   h+='</div></section>';
 
@@ -6827,7 +6928,7 @@ function renderSettings(){
   if(S.setModal&&page&&page.parentNode===el){page.innerHTML=h;}
   else{
     S.setModal=null;document.body.classList.remove('st-modal-open');
-    el.innerHTML='<div id="setPage">'+h+'</div>'+stMemberModal()+stChapterModal();
+    el.innerHTML='<div id="setPage">'+h+'</div>'+stMemberModal()+stChapterModal()+stResetModal();
     popSelects();
   }
   applySettingsFilter();
@@ -6902,11 +7003,42 @@ function stMemberModal(){
   h+='<div class="st-note full hidden" id="mRoleNote"></div>';
   h+='<div class="fg full"><label for="mName">Full name</label><input type="text" id="mName" autocomplete="off"></div>';
   h+='<div class="fg"><label for="mPhone">Contact number</label><input type="tel" id="mPhone" placeholder="10-digit mobile"></div>';
-  h+='<div class="fg"><label for="mPin">PIN</label><div class="st-pin"><input type="password" id="mPin" maxlength="6" inputmode="numeric" autocomplete="new-password" placeholder="6 digits"><button type="button" class="st-eye" id="mPinEye" onclick="toggleMemberPin()">Show</button></div><div class="tm" id="mPinHint"></div></div>';
+  h+='<div class="fg" id="mPinField"><label for="mPin">Starting PIN</label><div class="st-pin"><input type="password" id="mPin" maxlength="8" inputmode="numeric" autocomplete="new-password" placeholder="6 to 8 digits"><button type="button" class="st-eye" id="mPinEye" onclick="toggleMemberPin()">Show</button></div><div class="tm" id="mPinHint"></div></div>';
+  h+='<div class="fg full hidden" id="mActiveField"><label class="st-check"><input type="checkbox" id="mActive"><span><strong>Active</strong> - can sign in. Untick when someone leaves: they are signed out and cannot sign in, but everything they entered stays.</span></label></div>';
   h+='<div class="fg full"><label for="mReportsTo">Reports to</label><input type="text" id="mReportsTo" placeholder="Left blank, it is taken from the chapter\'s Senior Director"></div>';
   h+='</div></div>';
   h+='<div class="st-df"><button type="button" class="btn btn-secondary" onclick="cancelMemberForm()">Cancel</button><button type="button" class="btn btn-primary" id="mSaveBtn" onclick="saveMember()">Save</button></div>';
   return h+'</div></div>';
+}
+// Reset PIN: a temporary PIN; the person chooses their own at the next sign-in. It also
+// signs them out everywhere and unlocks the account if wrong PINs locked it.
+function stResetModal(){
+  var h='<div class="st-modal hidden" id="pinResetCard" onclick="if(event.target===this)closeSetModal(\'pinResetCard\')">';
+  h+='<div class="st-dialog" role="dialog" aria-modal="true" aria-labelledby="rpTitle" style="max-width:440px;">';
+  h+='<div class="st-dh"><div><div class="st-dt" id="rpTitle">Reset PIN</div><div class="st-ds" id="rpWho"></div></div><button type="button" class="st-ib" onclick="closeSetModal(\'pinResetCard\')" aria-label="Close">'+ST_ICO.close+'</button></div>';
+  h+='<div class="st-db"><input type="hidden" id="rpId"><div class="fg"><label for="rpPin">Temporary PIN</label><div class="st-pin"><input type="password" id="rpPin" maxlength="8" inputmode="numeric" autocomplete="new-password" placeholder="6 to 8 digits" onkeydown="if(event.key===\'Enter\')doResetPin()"><button type="button" class="st-eye" onclick="var p=document.getElementById(\'rpPin\');p.type=p.type===\'password\'?\'text\':\'password\';this.textContent=p.type===\'password\'?\'Show\':\'Hide\';">Show</button></div>';
+  h+='<div class="tm st-fh">Tell them privately. Resetting signs them out on every device, unlocks the account if it was locked after wrong PINs, and makes them choose their own PIN at the next sign-in.</div></div></div>';
+  h+='<div class="st-df"><button type="button" class="btn btn-secondary" onclick="closeSetModal(\'pinResetCard\')">Cancel</button><button type="button" class="btn btn-primary" id="rpSave" onclick="doResetPin()">Reset PIN</button></div>';
+  return h+'</div></div>';
+}
+function openResetPin(id){
+  var m=stMembers().find(function(x){return x.id===id;});if(!m)return;
+  document.getElementById('rpId').value=id;
+  document.getElementById('rpWho').textContent=m.name+' - '+rl(m.role);
+  var p=document.getElementById('rpPin');if(p){p.value='';p.type='password';}
+  openSetModal('pinResetCard','rpPin');
+}
+async function doResetPin(){
+  var id=document.getElementById('rpId')?.value,pin=String(document.getElementById('rpPin')?.value||'').trim();
+  var m=stMembers().find(function(x){return x.id===id;});if(!id||!m)return;
+  var pp=pinProblem(pin);if(pp){toast(pp,6000);return;}
+  var btn=document.getElementById('rpSave');if(btn)btn.disabled=true;
+  try{await apiFetch('/members/'+encodeURIComponent(id)+'/reset-pin',{method:'POST',body:{pin:pin}});}
+  catch(e){toast('PIN NOT reset: '+e.message,6000);return;}
+  finally{if(btn)btn.disabled=false;}
+  closeSetModal('pinResetCard');
+  await refreshSnapshot();
+  toast('PIN reset for '+m.name+'\nTemporary PIN: '+pin+'\nTell them privately - they choose their own PIN at the next sign-in. The account is unlocked.',12000);
 }
 function stChapterModal(){
   var h='<div class="st-modal hidden" id="chapterFormCard" onclick="if(event.target===this)cancelChapterForm()">';
@@ -6957,7 +7089,7 @@ function openSetModal(id,focusId){
 function closeSetModal(id){hide(id);if(S.setModal===id)S.setModal=null;document.body.classList.remove('st-modal-open');}
 document.addEventListener('keydown',function(e){
   if(e.key!=='Escape'||!S.setModal)return;
-  if(S.setModal==='chapterFormCard')cancelChapterForm();else cancelMemberForm();
+  if(S.setModal==='chapterFormCard')cancelChapterForm();else if(S.setModal==='pinResetCard')closeSetModal('pinResetCard');else cancelMemberForm();
 });
 
 // Support Ambassador logins. A chapter's first SA login is always "<Chapter> SA". When the
@@ -6968,15 +7100,15 @@ function isSaRole(role){return role==='sa1'||role==='sa2';}
 function saNameKey(name){return String(name||'').toLowerCase().replace(/\s+/g,'');}
 function nextSaName(chapter,exceptId){
   var taken={},inChapter=0;
-  S.members.forEach(function(m){if(!isSaRole(m.role)||m.id===exceptId)return;taken[saNameKey(m.name)]=1;if(memberChapterList(m).indexOf(chapter)>=0)inChapter++;});
+  stMembers().forEach(function(m){if(!isSaRole(m.role)||m.id===exceptId)return;taken[saNameKey(m.name)]=1;if(memberChapterList(m).indexOf(chapter)>=0)inChapter++;});
   // Which SA login of the chapter this is; a number whose name is already taken is skipped.
   for(var n=Math.max(2,inChapter+1);;n++){if(!taken[saNameKey(chapter+' SA'+n)])return chapter+' SA'+n;}
 }
 function ordinal(n){var t=n%100;return n+((t>10&&t<14)?'th':(['th','st','nd','rd'][n%10]||'th'));}
 // What the SA login in the form will be, for the chosen chapter.
 function saPlan(chapter){
-  var id=document.getElementById('editMemberId')?.value||'',prev=id?S.members.find(function(m){return m.id===id;}):null;
-  var others=S.members.filter(function(m){return isSaRole(m.role)&&m.id!==id&&memberChapterList(m).indexOf(chapter)>=0;});
+  var id=document.getElementById('editMemberId')?.value||'',prev=id?stMembers().find(function(m){return m.id===id;}):null;
+  var others=stMembers().filter(function(m){return isSaRole(m.role)&&m.id!==id&&memberChapterList(m).indexOf(chapter)>=0;});
   var first=others.find(function(m){return m.role==='sa1';});
   var keeps=prev&&isSaRole(prev.role)&&memberChapterList(prev).indexOf(chapter)>=0;
   var role=keeps?prev.role:first?'sa2':'sa1';
@@ -7020,10 +7152,13 @@ function toggleChaptersField(){
   document.getElementById('mAreaField')?.classList.toggle('hidden',role!=='ad');
   var lbl=document.getElementById('mChaptersLabel');if(lbl)lbl.textContent=role==='srdc'?'Chapters they oversee':'Chapters';
   // Only the BNI Office master account may set/reset an Executive Director's PIN.
-  var editing=!!document.getElementById('editMemberId')?.value,edLocked=role==='ed'&&!isBniOffice();
+  // A PIN is given only when the account is added; after that it changes with Reset PIN.
+  var editingId=document.getElementById('editMemberId')?.value||'',editing=!!editingId,edLocked=role==='ed'&&!isBniOffice();
+  document.getElementById('mPinField')?.classList.toggle('hidden',editing);
+  document.getElementById('mActiveField')?.classList.toggle('hidden',!editing||editingId===S.user?.id);
   var mPinEl=document.getElementById('mPin'),hint=document.getElementById('mPinHint');
-  if(mPinEl){mPinEl.disabled=edLocked;if(edLocked)mPinEl.value='';mPinEl.placeholder=edLocked?'Set by the BNI Office':editing?'Leave blank to keep':'6 digits';}
-  if(hint)hint.textContent=edLocked?'Only the BNI Office account can set or reset the Executive Director PIN.':editing?'Leave blank to keep the current PIN.':'6 digits - share it with the person privately.';
+  if(mPinEl){mPinEl.disabled=edLocked;if(edLocked)mPinEl.value='';mPinEl.placeholder=edLocked?'Set by the BNI Office':'6 to 8 digits';}
+  if(hint)hint.textContent=edLocked?'Only the BNI Office account can set the Executive Director PIN.':'6 to 8 digits, not an easy one like 111111 or 123456. They choose their own PIN at first sign-in - share this one privately.';
   syncSaName();
 }
 
@@ -7054,10 +7189,11 @@ function addMemberFor(role,chapter){
   openSetModal('memberFormCard',isSaRole(role)&&!extra?'mPin':'mName');
 }
 function editMember(id){
-  const m=S.members.find(x=>x.id===id);if(!m)return;
+  const m=stMembers().find(x=>x.id===id);if(!m)return;
   clearMemberForm();
   setMemberFormTitle('Edit '+m.name,(m.role==='sa2'?'Additional SA login':rl(m.role))+(memberChapterList(m).length?' - '+memberChapterList(m).join(', '):''));
-  document.getElementById('editMemberId').value=id;document.getElementById('mName').value=m.name;document.getElementById('mReportsTo').value=m.reportsTo||'';
+  document.getElementById('editMemberId').value=id;document.getElementById('mName').value=m.name;
+  var act=document.getElementById('mActive');if(act)act.checked=m.active!==false;document.getElementById('mReportsTo').value=m.reportsTo||'';
   // "cd" is the older name of the Chapter Director role.
   document.getElementById('mRole').value=m.role==='cd'?'dc':isSaRole(m.role)?'sa1':m.role;
   var mArea=document.getElementById('mArea');if(mArea)mArea.value=areaOf(m);
@@ -7086,12 +7222,12 @@ function memberSeniorDirectorSummary(memberData){
 }
 function showMemberPasswordConfirmation(memberData,pin,isNew){
   var chapters=(memberData.chapters&&memberData.chapters.length)?memberData.chapters:(memberData.chapter?[memberData.chapter]:[]);
-  var msg=(isNew?'Account created':'Password changed')+' successfully\n'
+  var msg=(isNew?'Account created':'PIN reset')+' successfully\n'
     +'Name: '+memberData.name+' ('+rl(memberData.role)+')\n'
     +'Senior DC relation: '+memberSeniorDirectorSummary(memberData)+'\n'
     +'Chapters: '+(chapters.length?chapters.join(', '):'Whole Region')+'\n'
-    +'New password/PIN: '+pin;
-  toast(msg,10000);
+    +'Starting PIN: '+pin+'\nThey choose their own PIN at their first sign-in - share this one privately.';
+  toast(msg,12000);
 }
 async function saveMember(){
   const id=document.getElementById('editMemberId').value;
@@ -7108,7 +7244,8 @@ async function saveMember(){
     else if(!isBniOffice()){toast(_saCh+' already has its SA login - only the BNI Office account can add or change another one',6000);return;}
   }
   const reportsTo=document.getElementById('mReportsTo')?.value.trim()||'';
-  if(!name&&!saRole){toast('Name required');return;}if((!id&&!pin)||(pin&&pin.length<6)){toast('PIN must be 6 digits');return;}
+  if(!name&&!saRole){toast('Name required');return;}
+  if(!id){const pp=pinProblem(pin);if(pp){toast(pp,6000);return;}}
   // Only the BNI Office master account may set/reset an Executive Director PIN (server-enforced too).
   if(role==='ed'&&pin&&!isBniOffice()){toast('Only the BNI Office account can set or reset the Executive Director PIN',6000);return;}
   let chapters=[],chapter='';
@@ -7133,7 +7270,10 @@ async function saveMember(){
   else if(existing&&existing.chapterReportsTo)data.chapterReportsTo=existing.chapterReportsTo;
   // The PIN is sent once, over the wire, for the server to bcrypt. It is never
   // written to Firestore in the clear and never stored in browser state.
-  if(pin)data.pin=pin;
+  if(pin&&!id)data.pin=pin;
+  // Switch an account off or back on (never your own).
+  const actEl=document.getElementById('mActive');
+  if(id&&id!==S.user?.id&&actEl)data.active=!!actEl.checked;
   const btn=document.getElementById('mSaveBtn');if(btn){btn.disabled=true;btn.textContent='Saving...';}
   try{
     const res=await apiFetch('/members',{method:'POST',body:Object.assign({id:id||undefined},data)});
@@ -7144,12 +7284,13 @@ async function saveMember(){
   await refreshSnapshot();
   clearMemberForm();
   closeSetModal('memberFormCard');
-  if(pin)showMemberPasswordConfirmation(data,pin,!id);
+  if(pin&&!id)showMemberPasswordConfirmation(data,pin,true);
   else toast('Saved');
 }
 function cancelMemberForm(){clearMemberForm();closeSetModal('memberFormCard');}
-async function delMember(id){const m=S.members.find(x=>x.id===id);
-  if(!confirm('Remove '+(m?m.name+' ('+rl(m.role)+')':'this login')+'?\nThey will no longer be able to sign in.'))return;
+async function delMember(id){const m=stMembers().find(x=>x.id===id);
+  if(id===S.user?.id){toast('You cannot remove your own account');return;}
+  if(!confirm('Remove '+(m?m.name+' ('+rl(m.role)+')':'this login')+' for good?\nTo keep their history and let them back later, use Edit and untick Active instead.'))return;
   try{await db.collection('members').doc(id).delete();}catch(e){toast('Member NOT removed: '+e.message,6000);return;}
   logActivity('member_deleted',{memberName:m?m.name:id});toast('Removed');}
 function showChapterForm(){document.getElementById('chapterFormTitle').textContent='Add Chapter';document.getElementById('editChapterId').value='';var _fa=document.getElementById('fArea');if(_fa)_fa.value=areaView()!=='all'?areaView():DEFAULT_AREA;['fName','fTarget','fOpening'].forEach(id=>{var el=document.getElementById(id);if(el)el.value='';});var hint=document.getElementById('fOpeningHint');if(hint)hint.textContent='';openSetModal('chapterFormCard','fName');}
@@ -7192,7 +7333,7 @@ function cancelChapterForm(){closeSetModal('chapterFormCard');}
 async function changeSrPin(){
   if(!isExecutiveDirector()){toast('Only the Executive Director can reset the BNI Office PIN',6000);return;}
   const pin=document.getElementById('newSrPin')?.value;
-  if(!pin||pin.length<6){toast('PIN must be 6 digits');return;}
+  const pp=pinProblem(pin);if(pp){toast(pp,6000);return;}
   // Dedicated endpoint; the server bcrypts it and clears any legacy plaintext value.
   try{await apiFetch('/auth/sr-pin',{method:'PUT',body:{pin:pin}});}
   catch(e){toast('Could not change PIN: '+e.message,5000);return;}
@@ -9869,7 +10010,7 @@ const ACTIVITY_LOG_LABELS={
   weekly_entry_saved:'Weekly Entry Saved',weekly_entry_deleted:'Weekly Entry Deleted',quick_update:'Quick Update (Call Mode)',
   fee_compliance_toggled:'Fee Compliance Toggled',tlr_report_uploaded:'TLR Report Uploaded',dues_report_uploaded:'Dues Report Uploaded',
   length_of_membership_uploaded:'Length of Membership Uploaded',member_saved:'Member Saved',member_deleted:'Member Deleted',
-  chapter_saved:'Chapter Saved',region_settings_saved:'Region Settings Saved',sr_pin_changed:'BNI Office PIN Reset',sr_call_day_changed:'Team Call Day Changed',branding_updated:'Branding Updated',
+  chapter_saved:'Chapter Saved',region_settings_saved:'Region Settings Saved',pin_reset:'PIN Reset',pin_changed:'Own PIN Changed',sr_pin_changed:'BNI Office PIN Reset',sr_call_day_changed:'Team Call Day Changed',branding_updated:'Branding Updated',
   monthly_target_saved:'Monthly Target Saved',pipeline_stage_changed:'Pipeline Stage Changed',pipeline_contact_deleted:'Pipeline Contact Removed',
   miyagi_checkpoint_toggled:'Miyagi Checkpoint Toggled',miyagi_checkin_submitted:'Miyagi Check-in Submitted',
   miyagi_members_added:'Miyagi Members Added (Length of Membership)',
