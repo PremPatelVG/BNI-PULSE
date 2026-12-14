@@ -4133,57 +4133,109 @@ function renderSDOverview(el){
   if(isSeniorDirector())loadSrdcBarterTrades();
 }
 
+// The Month-wise Scorecard's months. The months built once from the chapter TLR PDFs
+// (meta/monthlyMembers: member counts, joins / drops and the members' TLR scores) are kept
+// as they are. Every other month is worked out from what arrives each month, so a new
+// month appears by itself: members and the chapter's TLR score from the monthly TLR upload
+// (the TLR history), joined / dropped from the weekly entries (members too, from the last
+// entry of the month, when there is no TLR for it).
+function monthScorecardData(visChapters){
+  var g=S.monthlyMembers||{},stored=(g.months||[]).slice(),cur=todayISO().slice(0,7);
+  var chs=visChapters||visibleChapters();
+  var byKey={};(g.perChapter||[]).forEach(function(p){byKey[tlrChapterKey(p.chapter)]=p;});
+  var d=new Date(todayISO()+'T00:00:00');d.setMonth(d.getMonth()-12);
+  var start=stored.length?stored[0]:toLocalISODate(d).slice(0,7);
+  var tlrBy={};(S.tlrHistory||[]).forEach(function(r){if(r&&r.monthIso&&r.name)tlrBy[tlrChapterKey(r.name)+'|'+r.monthIso]=r;});
+  var monthSet={};stored.forEach(function(m){monthSet[m]=1;});
+  var perChapter=chs.map(function(c){
+    var k=tlrChapterKey(c.name),p=byKey[k]||{},out={chapter:c.name,sizes:{},moves:{},scores:{},live:{}};
+    Object.assign(out.sizes,p.sizes||{});Object.assign(out.moves,p.moves||{});Object.assign(out.scores,p.scores||{});
+    // The chapter's weekly entries by month: the latest entry of each week counts once.
+    var byMonth={};
+    getCascadedEntries(c.name).forEach(function(e){
+      var m=String(e.date||'').slice(0,7);if(m<start||m>cur)return;
+      var wk=getWeekKey(e.date),bm=byMonth[m]=byMonth[m]||{};
+      if(!bm[wk]||e.date>bm[wk].date)bm[wk]=e;
+    });
+    var months=Object.keys(byMonth);
+    (S.tlrHistory||[]).forEach(function(r){if(r&&r.monthIso&&tlrChapterKey(r.name)===k&&r.monthIso>=start&&r.monthIso<=cur&&months.indexOf(r.monthIso)<0)months.push(r.monthIso);});
+    months.forEach(function(m){
+      if(out.sizes[m]!=null)return;   // the stored month stays as it was
+      var wk=byMonth[m]?Object.values(byMonth[m]).sort(function(a,b){return a.date<b.date?-1:1;}):[];
+      var tlr=tlrBy[k+'|'+m],size=null;
+      if(tlr&&Math.round(parseFloat(tlr.chapterSize)||0))size=Math.round(parseFloat(tlr.chapterSize));
+      else if(wk.length&&wk[wk.length-1].membersClose!==''&&wk[wk.length-1].membersClose!=null)size=+wk[wk.length-1].membersClose||0;
+      if(size==null)return;
+      out.sizes[m]=size;out.live[m]=1;monthSet[m]=1;
+      if(wk.length)out.moves[m]={j:wk.reduce(function(s,e){return s+(+e.inductions||0);},0),d:wk.reduce(function(s,e){return s+(+e.drops||0);},0)};
+      if(tlr&&tlr.score!==''&&tlr.score!=null&&!isNaN(parseFloat(tlr.score)))out.scores[m]={avg:Math.round(parseFloat(tlr.score)*10)/10,tlr:true};
+    });
+    return out;
+  });
+  // Only months in which a chapter on screen has a member count.
+  var all=Object.keys(monthSet).filter(function(m){return m>=start&&m<=cur&&perChapter.some(function(p){return p.sizes[m]!=null;});}).sort();
+  if(!all.length)return null;
+  return{months:all,perChapter:perChapter,stored:stored,current:cur};
+}
 // Month-wise scorecard for the Overview - same shape as the week-wise cards above, but
-// each chip is a past month from the TLR history (meta/monthlyMembers). Historical
-// reference for planning; it reads nothing from and writes nothing to the weekly flow.
+// each chip is a month (see monthScorecardData). Reference for planning; it writes nothing.
 function renderMonthScorecard(visChapters){
-  var g=S.monthlyMembers;
-  if(!g||!g.months||!g.months.length||!g.perChapter||!g.perChapter.length)return '';
+  var g=monthScorecardData(visChapters);
+  if(!g)return '';
   var newestFirst=g.months.slice().reverse();
   if(!S.ovMonth||newestFirst.indexOf(S.ovMonth)<0)S.ovMonth=newestFirst[0];
   var mo=S.ovMonth;
   var idx=g.months.indexOf(mo), prevMo=idx>0?g.months[idx-1]:null;
-  var nrm=function(s){return String(s||'').toLowerCase().replace(/^bni\s+/,'').replace(/\s+/g,' ').trim();};
-  var byKey={};g.perChapter.forEach(function(p){byKey[nrm(p.chapter)]=p;});
+  var byKey={};g.perChapter.forEach(function(p){byKey[tlrChapterKey(p.chapter)]=p;});
 
   var rows=(visChapters||visibleChapters()).map(function(c){
-    var p=byKey[nrm(c.name)];
+    var p=byKey[tlrChapterKey(c.name)];
     var size=(p&&p.sizes)?p.sizes[mo]:null;
     var prev=(p&&p.sizes&&prevMo)?p.sizes[prevMo]:null;
     var mv=(p&&p.moves)?p.moves[mo]:null;
-    return{ch:c,size:size,prev:prev,net:(size!=null&&prev!=null)?size-prev:null,
+    // A worked-out month's Net is its weekly Joined - Dropped, so it never compares a weekly
+    // member count with a TLR one; a stored month's is the change in members.
+    var net=(p&&p.live&&p.live[mo]&&mv)?mv.j-mv.d:(size!=null&&prev!=null)?size-prev:null;
+    return{ch:c,size:size,prev:prev,net:net,live:!!(p&&p.live&&p.live[mo]),
       j:mv?mv.j:null,d:mv?mv.d:null,sc:(p&&p.scores)?p.scores[mo]:null};
   });
   var reporting=rows.filter(function(r){return r.size!=null;});
   if(!reporting.length)return '';
   var tMem=reporting.reduce(function(s,r){return s+r.size;},0);
+  var hasMoves=reporting.some(function(r){return r.j!=null;});
   var tJ=reporting.reduce(function(s,r){return s+(r.j||0);},0);
   var tD=reporting.reduce(function(s,r){return s+(r.d||0);},0);
   var tNet=reporting.reduce(function(s,r){return s+(r.net||0);},0);
+  // A worked-out month has the chapters' TLR scores, not their members' traffic lights.
+  var memberLights=reporting.some(function(r){return r.sc&&r.sc.g!=null;}),isLive=!memberLights&&reporting.some(function(r){return r.live;});
   var tG=reporting.reduce(function(s,r){return s+((r.sc&&r.sc.g)||0);},0);
   var tA=reporting.reduce(function(s,r){return s+((r.sc&&r.sc.a)||0);},0);
   var tR=reporting.reduce(function(s,r){return s+((r.sc&&r.sc.r)||0);},0);
   // members-weighted average so big chapters aren't under-weighted
   var wSum=0,wN=0;reporting.forEach(function(r){if(r.sc&&r.sc.avg!=null){wSum+=r.sc.avg*r.size;wN+=r.size;}});
   var tAvg=wN?Math.round((wSum/wN)*10)/10:null;
-  var scoreCol=function(v){return v==null?'var(--muted)':v>=60?'var(--green)':v>=40?'var(--amber)':'var(--red)';};
-  var pillCls=function(v){return v==null?'pgr':v>=60?'pg':v>=40?'pa':'pr';};
+  var scoreCol=function(v){return v==null?'var(--muted)':isLive?tlrColor(v):v>=60?'var(--green)':v>=40?'var(--amber)':'var(--red)';};
+  var pillCls=function(v){return v==null?'pgr':isLive?tlrPillCls(v):v>=60?'pg':v>=40?'pa':'pr';};
+  var soFar=mo===g.current;
 
   var h='<div class="sec-hdr" style="margin-top:20px;">';
-  h+='<div><div class="sec-title">Month-wise Scorecard</div><div class="tm">'+esc(shortMonthLabel(g.months[0]))+' – '+esc(shortMonthLabel(g.months[g.months.length-1]))+' · from the chapter TLRs · reference only</div></div>';
+  h+='<div><div class="sec-title">Month-wise Scorecard</div><div class="tm">'+esc(shortMonthLabel(g.months[0]))+' – '+esc(shortMonthLabel(g.months[g.months.length-1]))+' · '
+    +(isLive?'from the monthly TLR upload and the weekly entries - each new month appears by itself'+(soFar?' · '+esc(shortMonthLabel(mo))+' so far':''):'from the chapter TLR reports')+' · reference only</div></div>';
   h+='<div class="wrow">'+newestFirst.map(function(m){
-    return '<div class="wchip'+(mo===m?' active':'')+'" onclick="S.ovMonth=\''+m+'\';renderOverview()">'+esc(shortMonthLabel(m))+'</div>';
+    return '<div class="wchip'+(mo===m?' active':'')+'" onclick="S.ovMonth=\''+m+'\';renderOverview()">'+esc(shortMonthLabel(m))+(m===g.current?' (so far)':'')+'</div>';
   }).join('')+'</div></div>';
   h+='<div class="ov-stats">';
   h+='<div class="ov-stat"><div class="ov-sv">'+reporting.length+'/'+rows.length+'</div><div class="ov-sl">Reporting</div></div>';
   h+='<div class="ov-stat"><div class="ov-sv">'+tMem+'</div><div class="ov-sl">Members</div></div>';
-  h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--green)">+'+tJ+'</div><div class="ov-sl">Joined</div></div>';
-  h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--red)">-'+tD+'</div><div class="ov-sl">Dropped</div></div>';
+  h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--green)">'+(hasMoves?'+'+tJ:'-')+'</div><div class="ov-sl">Joined</div></div>';
+  h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--red)">'+(hasMoves?'-'+tD:'-')+'</div><div class="ov-sl">Dropped</div></div>';
   h+='<div class="ov-stat"><div class="ov-sv" style="color:'+(tNet>=0?'var(--green)':'var(--red)')+'">'+(tNet>0?'+':'')+tNet+'</div><div class="ov-sl">Net</div></div>';
-  h+='<div class="ov-stat"><div class="ov-sv" style="color:'+scoreCol(tAvg)+'">'+(tAvg==null?'-':tAvg.toFixed(1))+'</div><div class="ov-sl">Avg Score</div></div>';
-  h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--green)">'+tG+'</div><div class="ov-sl">Green</div></div>';
-  h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--amber)">'+tA+'</div><div class="ov-sl">Amber</div></div>';
-  h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--red)">'+tR+'</div><div class="ov-sl">Red</div></div>';
+  h+='<div class="ov-stat"><div class="ov-sv" style="color:'+scoreCol(tAvg)+'">'+(tAvg==null?'-':tAvg.toFixed(1))+'</div><div class="ov-sl">'+(isLive?'Avg TLR Score':'Avg Score')+'</div></div>';
+  if(memberLights){
+    h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--green)">'+tG+'</div><div class="ov-sl">Green</div></div>';
+    h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--amber)">'+tA+'</div><div class="ov-sl">Amber</div></div>';
+    h+='<div class="ov-stat"><div class="ov-sv" style="color:var(--red)">'+tR+'</div><div class="ov-sl">Red</div></div>';
+  }
   h+='</div>';
   // Joined/Dropped/Net only compare chapters that reported in BOTH months, so a chapter
   // that starts or stops reporting does not show up as a mass join/drop here.
@@ -4191,9 +4243,10 @@ function renderMonthScorecard(visChapters){
     var started=rows.filter(function(r){return r.size!=null&&r.prev==null;}).map(function(r){return r.ch.name;});
     var stopped=rows.filter(function(r){return r.size==null&&r.prev!=null;}).map(function(r){return r.ch.name;});
     var both=rows.filter(function(r){return r.size!=null&&r.prev!=null;}).length;
-    var note='Joined / Dropped / Net compare the '+both+' chapters with a TLR in both '+esc(shortMonthLabel(prevMo))+' and '+esc(shortMonthLabel(mo))+'.';
-    if(started.length)note+=' First TLR this month (not counted as joins): '+esc(started.join(', '))+'.';
-    if(stopped.length)note+=' No TLR this month (not counted as drops): '+esc(stopped.join(', '))+'.';
+    var note=(isLive?'Joined / Dropped come from the weekly entries; members from the TLR upload, or the last weekly entry when a month has no TLR. ':'')
+      +'The month-on-month comparison covers the '+both+' chapters with data in both '+esc(shortMonthLabel(prevMo))+' and '+esc(shortMonthLabel(mo))+'.';
+    if(started.length)note+=' First figures this month (not counted as joins): '+esc(started.join(', '))+'.';
+    if(stopped.length)note+=' No figures this month (not counted as drops): '+esc(stopped.join(', '))+'.';
     h+='<div class="tm" style="margin:-4px 0 10px;font-size:11px;">'+note+'</div>';
   }
   h+='<div class="ch-grid">'+rows.map(function(r){
@@ -4201,16 +4254,19 @@ function renderMonthScorecard(visChapters){
     var cls=avg==null?'cgr':avg>=60?'cg':avg>=40?'ca':'cr';
     var hh='<div class="ch-card '+cls+'">';
     hh+='<div class="ch-card-hdr"><div><div class="ch-name">'+esc(r.ch.name)+'</div><div class="ch-day">'+esc(r.ch.day||'')+'</div></div>';
-    hh+=(r.size==null?'<span class="badge-out">No TLR</span>':'<span class="tlr-pill '+pillCls(avg)+'">'+(avg==null?'-':avg.toFixed(1))+'</span>')+'</div>';
+    hh+=(r.size==null?'<span class="badge-out">No data</span>':'<span class="tlr-pill '+pillCls(avg)+'">'+(avg==null?'-':avg.toFixed(1))+'</span>')+'</div>';
     hh+='<div class="ch-sub">Director: '+esc(chapterDirectorName(r.ch))+'</div>';
     if(r.size!=null){
       hh+='<div class="ch-stats-top">';
       hh+='<div><div class="csv">'+r.size+'</div><div class="csl">Members</div></div>';
-      hh+='<div><div class="csv" style="color:var(--green)">+'+(r.j==null?0:r.j)+'</div><div class="csl">Joined</div></div>';
-      hh+='<div><div class="csv" style="color:var(--red)">-'+(r.d==null?0:r.d)+'</div><div class="csl">Dropped</div></div>';
+      hh+='<div><div class="csv" style="color:var(--green)">'+(r.j==null?'-':'+'+r.j)+'</div><div class="csl">Joined</div></div>';
+      hh+='<div><div class="csv" style="color:var(--red)">'+(r.d==null?'-':'-'+r.d)+'</div><div class="csl">Dropped</div></div>';
       hh+='<div><div class="csv" style="color:'+(r.net==null?'var(--muted)':(r.net>=0?'var(--green)':'var(--red)'))+'">'+(r.net==null?'-':(r.net>0?'+':'')+r.net)+'</div><div class="csl">Net</div></div>';
       hh+='</div>';
-      if(r.sc){
+      if(r.sc&&r.sc.g==null){
+        hh+='<div class="tlr-bar-lbl"><span>TLR score</span><span>'+avg.toFixed(1)+'/100</span></div>';
+        hh+='<div class="tlr-track"><div class="tlr-fill" style="width:'+Math.max(0,Math.min(100,avg))+'%;background:'+scoreCol(avg)+'"></div></div>';
+      }else if(r.sc){
         hh+='<div class="ch-stats-bot">';
         hh+='<div><div class="csv" style="color:var(--green)">'+r.sc.g+'</div><div class="csl">Green</div></div>';
         hh+='<div><div class="csv" style="color:var(--amber)">'+r.sc.a+'</div><div class="csl">Amber</div></div>';
@@ -4220,7 +4276,7 @@ function renderMonthScorecard(visChapters){
         hh+='<div class="tlr-track"><div class="tlr-fill" style="width:'+Math.max(0,Math.min(100,avg))+'%;background:'+scoreCol(avg)+'"></div></div>';
       }
     }else{
-      hh+='<div class="tm" style="padding:10px 0;">No TLR for '+esc(shortMonthLabel(mo))+'</div>';
+      hh+='<div class="tm" style="padding:10px 0;">No TLR or weekly entries for '+esc(shortMonthLabel(mo))+'</div>';
     }
     hh+='</div>';
     return hh;
