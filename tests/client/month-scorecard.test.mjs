@@ -32,7 +32,7 @@ test("months after the stored ones appear by themselves, from the weekly entries
   assert.deepEqual(months.slice(0, 4), ["2026-07", "2026-08", "2026-09", "2026-10"]);
 
   const oct = await page.run(`S.ovMonth='2026-10';return renderMonthScorecard(visibleChapters());`);
-  assert.match(oct, /from the monthly TLR upload and the weekly entries - each new month appears by itself/);
+  assert.match(oct, /from the monthly TLR upload and the weekly entries - a month appears on the 1st of the next month/);
   const a = card(oct, "Alpha");
   assert.match(a, /<div class="csv">33<\/div><div class="csl">Members/, "members from the October TLR");
   assert.match(a, /\+2<\/div><div class="csl">Joined/);
@@ -50,8 +50,20 @@ test("months after the stored ones appear by themselves, from the weekly entries
   assert.match(sep, /<div class="csv">32<\/div><div class="csl">Members/, "no TLR: the month's last weekly entry");
   assert.match(sep, />\+2<\/div><div class="csl">Net/, "against August's stored 30");
 
+  // The month in progress is not shown: it appears on the 1st of the next month.
+  assert.ok(!months.includes(await page.run(`return todayISO().slice(0,7);`)), "not the current month");
+
   const aug = await page.run(`S.ovMonth='2026-08';return renderMonthScorecard(visibleChapters());`);
   assert.match(aug, /from the chapter TLR reports/);
   assert.match(card(aug, "Alpha"), /<div class="csv">30<\/div><div class="csl">Members/, "the stored month stays as it was");
   assert.match(aug, /ov-sl">Green</);
+});
+
+test("a month appears once it has ended: December on 1 January", async () => {
+  const page = loadPage();
+  const ready = (m, d) => page.run(`return monthScorecardReady('${m}','${d}');`);
+  assert.equal(await ready("2026-12", "2026-12-31"), false, "not while December is on");
+  assert.equal(await ready("2026-12", "2027-01-01"), true, "on 1 January");
+  assert.equal(await ready("2026-11", "2026-12-01"), true);
+  assert.equal(await ready("2026-11", "2026-11-30"), false);
 });

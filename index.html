@@ -4139,6 +4139,9 @@ function renderSDOverview(el){
 // month appears by itself: members and the chapter's TLR score from the monthly TLR upload
 // (the TLR history), joined / dropped from the weekly entries (members too, from the last
 // entry of the month, when there is no TLR for it).
+// A month joins the scorecard once it has ended: on the 1st of the next month (December's
+// appears on 1 January). The month in progress is not shown.
+function monthScorecardReady(m,todayIso){return String(m)<(todayIso||todayISO()).slice(0,7);}
 function monthScorecardData(visChapters){
   var g=S.monthlyMembers||{},stored=(g.months||[]).slice(),cur=todayISO().slice(0,7);
   var chs=visChapters||visibleChapters();
@@ -4172,10 +4175,10 @@ function monthScorecardData(visChapters){
     });
     return out;
   });
-  // Only months in which a chapter on screen has a member count.
-  var all=Object.keys(monthSet).filter(function(m){return m>=start&&m<=cur&&perChapter.some(function(p){return p.sizes[m]!=null;});}).sort();
+  // Only months that have ended, and in which a chapter on screen has a member count.
+  var all=Object.keys(monthSet).filter(function(m){return m>=start&&m<=cur&&monthScorecardReady(m)&&perChapter.some(function(p){return p.sizes[m]!=null;});}).sort();
   if(!all.length)return null;
-  return{months:all,perChapter:perChapter,stored:stored,current:cur};
+  return{months:all,perChapter:perChapter,stored:stored};
 }
 // Month-wise scorecard for the Overview - same shape as the week-wise cards above, but
 // each chip is a month (see monthScorecardData). Reference for planning; it writes nothing.
@@ -4216,13 +4219,12 @@ function renderMonthScorecard(visChapters){
   var tAvg=wN?Math.round((wSum/wN)*10)/10:null;
   var scoreCol=function(v){return v==null?'var(--muted)':isLive?tlrColor(v):v>=60?'var(--green)':v>=40?'var(--amber)':'var(--red)';};
   var pillCls=function(v){return v==null?'pgr':isLive?tlrPillCls(v):v>=60?'pg':v>=40?'pa':'pr';};
-  var soFar=mo===g.current;
 
   var h='<div class="sec-hdr" style="margin-top:20px;">';
   h+='<div><div class="sec-title">Month-wise Scorecard</div><div class="tm">'+esc(shortMonthLabel(g.months[0]))+' – '+esc(shortMonthLabel(g.months[g.months.length-1]))+' · '
-    +(isLive?'from the monthly TLR upload and the weekly entries - each new month appears by itself'+(soFar?' · '+esc(shortMonthLabel(mo))+' so far':''):'from the chapter TLR reports')+' · reference only</div></div>';
+    +(isLive?'from the monthly TLR upload and the weekly entries - a month appears on the 1st of the next month':'from the chapter TLR reports')+' · reference only</div></div>';
   h+='<div class="wrow">'+newestFirst.map(function(m){
-    return '<div class="wchip'+(mo===m?' active':'')+'" onclick="S.ovMonth=\''+m+'\';renderOverview()">'+esc(shortMonthLabel(m))+(m===g.current?' (so far)':'')+'</div>';
+    return '<div class="wchip'+(mo===m?' active':'')+'" onclick="S.ovMonth=\''+m+'\';renderOverview()">'+esc(shortMonthLabel(m))+'</div>';
   }).join('')+'</div></div>';
   h+='<div class="ov-stats">';
   h+='<div class="ov-stat"><div class="ov-sv">'+reporting.length+'/'+rows.length+'</div><div class="ov-sl">Reporting</div></div>';
