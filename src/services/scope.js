@@ -131,6 +131,19 @@ export function filterRowsToScope(user, rows) {
   return rows.filter(row => !row?.chapter || allowed.includes(row.chapter));
 }
 
+// Accounts belong to every chapter they have, not only the first one: a Chapter Director
+// of two chapters is filed under the first, and the second chapter's SA (or a Senior
+// Director of only that chapter) used to get no copy of that account - so the Director was
+// missing from "Who Visited the Chapter" there.
+export function filterMembersToScope(user, rows) {
+  const allowed = scopedChapterNames(user);
+  if (allowed === null) return rows;
+  return rows.filter(m => {
+    const chapters = [...(m?.chapters || []), m?.chapter].filter(Boolean);
+    return !chapters.length || chapters.some(c => allowed.includes(c));
+  });
+}
+
 export function assertCanWriteChapter(user, chapterName) {
   if (!canWriteChapter(user, chapterName)) {
     throw forbidden(`You do not have write access to ${chapterName || "this chapter"}`);

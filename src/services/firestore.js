@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { getDb } from "../firebaseAdmin.js";
-import { AREAS, DEFAULT_AREA, areaOf, canReadChapter, filterRowsToScope, isChapterRole, isKnownArea, scopedChapterNames } from "./scope.js";
+import { AREAS, DEFAULT_AREA, areaOf, canReadChapter, filterMembersToScope, filterRowsToScope, isChapterRole, isKnownArea, scopedChapterNames } from "./scope.js";
 
 // Fields that may leave the server on a member record. `pin` and `pinHash` are
 // deliberately absent: credentials never travel to the browser.
@@ -584,7 +584,7 @@ export async function buildSnapshot(user) {
     // Another region's Area Director is no one this account works with.
     if (name === "members") {
       const areas = userAreas(user, raw.collections.chapters);
-      return [name, filterRowsToScope(user, rows).filter(m => m.role !== "ad" || areas === null || areas.includes(areaOf(m)))];
+      return [name, filterMembersToScope(user, rows).filter(m => m.role !== "ad" || areas === null || areas.includes(areaOf(m)))];
     }
     return [name, filterRowsToScope(user, rows)];
   }));

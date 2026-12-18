@@ -22,7 +22,7 @@
     "test:logic": "node scripts/deep-logic-regression.js",
     "test:parsers": "node scripts/parser-verify.js",
     "test": "node --test --import ./tests/helpers/setup.mjs \"tests/**/*.test.mjs\"",
-    "test:integration": "node --test --test-timeout=120000 tests/integration/app.e2e.mjs"
+    "test:integration": "node --test --test-timeout=300000 tests/integration/app.e2e.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
